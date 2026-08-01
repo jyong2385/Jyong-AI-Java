@@ -31,7 +31,7 @@
 | T-02 | `./mvnw clean test` | 全部测试通过 | 63 项通过，失败 0、错误 0、跳过 0 | 通过 |
 | T-03 | `JyongAiApplication.class` | Java 字节码 major version 为 52 | `major version: 52` | 通过 |
 | T-04 | `git diff --check` | 无空白错误 | 退出码 0，无输出 | 通过 |
-| T-05 | Git 索引、忽略规则与 `target` | 本地配置和 `.codex/` 未被跟踪且 `.codex/` 受忽略规则保护；构建产物不含本地配置 | 两者跟踪数均为 0；`git check-ignore -v .codex/` 命中 `.gitignore`；`target` 中本地配置数 0 | 通过 |
+| T-05 | Git 索引、忽略规则与 `target` | 本地配置和 `.codex/` 未被跟踪且 `.codex/` 受忽略规则保护；构建产物不含本地配置 | 本地配置未跟踪断言退出码 0、跟踪数 0；`.codex/` 跟踪数 0 且 `git check-ignore -v .codex/` 命中 `.gitignore`；`target` 中本地配置数 0 | 通过 |
 | T-06 | Git 跟踪文件、工作区差异与 `target` 的模式扫描 | 不存在疑似真实密钥 | 三个独立范围的匹配文件/差异数均为 0；扫描只输出文件名或计数，不输出内容 | 通过 |
 
 ## 5. 执行命令
@@ -86,7 +86,8 @@ PY
 javap -verbose target/classes/com/jyong/ai/JyongAiApplication.class | rg 'major version'
 git diff --check
 git check-ignore -v application-local.yml .codex/
-git ls-files --error-unmatch application-local.yml >/dev/null 2>&1 || true
+test "$(git ls-files ':(glob)**/application-local.yml' | wc -l | tr -d ' ')" = "0"
+printf 'application-local.yml tracked=%s\n' "$(git ls-files ':(glob)**/application-local.yml' | wc -l | tr -d ' ')"
 git ls-files .codex
 find target -type f -name 'application-local.yml' -print
 ```
