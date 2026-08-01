@@ -120,12 +120,12 @@ public <T> T parseAndValidate(String content, Class<T> responseType, JsonNode sc
 4. 使用强制开启 `FAIL_ON_UNKNOWN_PROPERTIES` 的独立 `ObjectReader` 反序列化；
 5. 使用 `javax.validation.Validator` 校验对象和嵌套 `@Valid` 字段。
 
-- [ ] 编写失败测试，覆盖合法对象、空内容、Markdown 围栏、截断 JSON、尾随解释、未知字段、缺少字段、错误类型、非法枚举、集合元素错误和 Bean Validation 失败。
-- [ ] 每个失败测试断言稳定错误分类，不断言或暴露完整模型原文。
-- [ ] 运行 `./mvnw -Dtest=StructuredOutputValidatorTests test`，确认因校验器不存在而失败。
-- [ ] 实现严格解析和递归 Schema 校验；为“不做静默修复”的边界添加中文注释。
-- [ ] 运行聚焦测试和完整测试，确认通过。
-- [ ] 提交：`feat: validate structured AI responses`。
+- [x] 编写失败测试，覆盖合法对象、空内容、Markdown 围栏、截断 JSON、尾随解释、未知字段、缺少字段、错误类型、非法枚举、集合元素错误和 Bean Validation 失败。
+- [x] 每个失败测试断言稳定错误分类，不断言或暴露完整模型原文。
+- [x] 运行 `./mvnw -Dtest=StructuredOutputValidatorTests test`，确认因校验器不存在而失败。
+- [x] 实现严格解析和递归 Schema 校验；为“不做静默修复”的边界添加中文注释。
+- [x] 运行聚焦测试和完整测试，确认通过。
+- [x] 提交：`feat: validate structured AI responses`。
 
 ### 任务 4：文本/JSON 参数化调用与有限重试
 
