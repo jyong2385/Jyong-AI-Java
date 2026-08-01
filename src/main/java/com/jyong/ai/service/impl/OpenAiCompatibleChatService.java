@@ -72,6 +72,9 @@ public class OpenAiCompatibleChatService implements AiChatService {
         if (!StringUtils.hasText(message)) {
             throw new InvalidStructuredOutputRequestException("message 不能为空");
         }
+        if (message.length() > 4000) {
+            throw new InvalidStructuredOutputRequestException("message 长度不能超过 4000 个字符");
+        }
         JsonNode schema = schemaGenerator.generate(responseType);
         StructuredOutputValidationException lastFailure = null;
         int maxAttempts = structuredConfig.getMaxAttempts();
@@ -173,37 +176,77 @@ public class OpenAiCompatibleChatService implements AiChatService {
         private final String model;
         private final List<Message> messages;
         private final JsonNode responseFormat;
+
         public ChatCompletionRequest(String model, List<Message> messages, JsonNode responseFormat) {
             this.model = model;
             this.messages = messages;
             this.responseFormat = responseFormat;
         }
-        public String getModel() { return model; }
-        public List<Message> getMessages() { return messages; }
+
+        public String getModel() {
+            return model;
+        }
+
+        public List<Message> getMessages() {
+            return messages;
+        }
+
         @JsonProperty("response_format")
-        public JsonNode getResponseFormat() { return responseFormat; }
+        public JsonNode getResponseFormat() {
+            return responseFormat;
+        }
     }
 
     public static class Message {
         private String role;
         private String content;
-        public Message() { }
-        public Message(String role, String content) { this.role = role; this.content = content; }
-        public String getRole() { return role; }
-        public void setRole(String role) { this.role = role; }
-        public String getContent() { return content; }
-        public void setContent(String content) { this.content = content; }
+
+        public Message() {
+        }
+
+        public Message(String role, String content) {
+            this.role = role;
+            this.content = content;
+        }
+
+        public String getRole() {
+            return role;
+        }
+
+        public void setRole(String role) {
+            this.role = role;
+        }
+
+        public String getContent() {
+            return content;
+        }
+
+        public void setContent(String content) {
+            this.content = content;
+        }
     }
 
     public static class ChatCompletionResponse {
         private List<Choice> choices;
-        public List<Choice> getChoices() { return choices; }
-        public void setChoices(List<Choice> choices) { this.choices = choices; }
+
+        public List<Choice> getChoices() {
+            return choices;
+        }
+
+        public void setChoices(List<Choice> choices) {
+            this.choices = choices;
+        }
     }
 
     public static class Choice {
         private Message message;
-        public Message getMessage() { return message; }
-        public void setMessage(Message message) { this.message = message; }
+
+        public Message getMessage() {
+            return message;
+        }
+
+        public void setMessage(Message message) {
+            this.message = message;
+        }
     }
 }

@@ -1,5 +1,6 @@
 package com.jyong.ai.structured.schema;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.databind.BeanDescription;
 import com.fasterxml.jackson.databind.JavaType;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -17,10 +18,9 @@ import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * 使用 Jackson 可见属性生成项目所需的 JSON Schema 子集。
@@ -47,7 +47,7 @@ public class JsonSchemaGenerator {
         ObjectNode schema = objectMapper.createObjectNode();
         schema.put("$schema", DRAFT);
         ObjectNode definitions = objectMapper.createObjectNode();
-        Set<Class<?>> registered = new HashSet<>();
+        Map<Class<?>, String> registered = new HashMap<>();
         JsonNode root = schemaFor(objectMapper.constructType(responseType), definitions, registered);
         mergeRoot(schema, root);
         if (definitions.size() > 0) {
@@ -56,7 +56,7 @@ public class JsonSchemaGenerator {
         return schema;
     }
 
-    private JsonNode schemaFor(JavaType type, ObjectNode definitions, Set<Class<?>> registered) {
+    private JsonNode schemaFor(JavaType type, ObjectNode definitions, Map<Class<?>, String> registered) {
         Class<?> raw = type.getRawClass();
         if (raw == Object.class) throw unsupported("不支持无法确定具体结构的 Object 属性");
         if (raw == String.class || raw == Character.class || raw == char.class) return type("string");
@@ -89,10 +89,13 @@ public class JsonSchemaGenerator {
         return beanReference(type, definitions, registered);
     }
 
-    private JsonNode beanReference(JavaType type, ObjectNode definitions, Set<Class<?>> registered) {
+    private JsonNode beanReference(JavaType type, ObjectNode definitions, Map<Class<?>, String> registered) {
         Class<?> raw = type.getRawClass();
-        String definitionName = raw.getSimpleName();
-        if (registered.add(raw)) {
+        String definitionName = registered.get(raw);
+        if (definitionName == null) {
+            // 使用完整类名作为定义键，避免不同包或不同外部类中的同名 DTO 相互覆盖。
+            definitionName = raw.getName();
+            registered.put(raw, definitionName);
             // 先放入占位定义，再展开属性；递归树再次遇到本类型时只生成 $ref，避免无限递归。
             ObjectNode definition = type("object");
             definitions.set(definitionName, definition);
@@ -101,6 +104,9 @@ public class JsonSchemaGenerator {
             ArrayNode required = objectMapper.createArrayNode();
 
             BeanDescription description = objectMapper.getDeserializationConfig().introspect(type);
+            if (!canCreate(description)) {
+                throw unsupported("类型无法被 Jackson 反序列化: " + raw.getName());
+            }
             List<BeanPropertyDefinition> beanProperties = new ArrayList<>(description.findProperties());
             beanProperties.sort(Comparator.comparing(BeanPropertyDefinition::getName));
             for (BeanPropertyDefinition property : beanProperties) {
@@ -152,9 +158,24 @@ public class JsonSchemaGenerator {
     private ObjectNode enumSchema(Class<?> enumType) {
         ObjectNode schema = type("string");
         ArrayNode values = objectMapper.createArrayNode();
-        for (Object value : enumType.getEnumConstants()) values.add(((Enum<?>) value).name());
+        for (Object value : enumType.getEnumConstants()) {
+            JsonNode serialized = objectMapper.valueToTree(value);
+            if (!serialized.isTextual()) {
+                throw unsupported("枚举必须序列化为字符串: " + enumType.getName());
+            }
+            // 通过注入的 ObjectMapper 获取真实 JSON 值，支持 @JsonProperty、@JsonValue 和自定义规则。
+            values.add(serialized.asText());
+        }
         schema.set("enum", values);
         return schema;
+    }
+
+    private boolean canCreate(BeanDescription description) {
+        if (description.findDefaultConstructor() != null) return true;
+        return description.getConstructors().stream()
+                .anyMatch(constructor -> constructor.hasAnnotation(JsonCreator.class))
+                || description.getFactoryMethods().stream()
+                .anyMatch(method -> method.hasAnnotation(JsonCreator.class));
     }
 
     private void mergeRoot(ObjectNode target, JsonNode root) {

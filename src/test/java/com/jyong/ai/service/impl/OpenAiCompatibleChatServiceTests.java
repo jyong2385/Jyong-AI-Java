@@ -4,6 +4,7 @@ import com.jyong.ai.config.AiProperties;
 import com.jyong.ai.exception.AiServiceException;
 import com.jyong.ai.model.ChatResponse;
 import com.jyong.ai.structured.exception.StructuredOutputException;
+import com.jyong.ai.structured.exception.InvalidStructuredOutputRequestException;
 import com.jyong.ai.structured.model.StructuredChatResponse;
 import com.jyong.ai.structured.model.StructuredResponseFormat;
 import com.jyong.ai.structured.prompt.StructuredOutputPromptBuilder;
@@ -124,6 +125,23 @@ class OpenAiCompatibleChatServiceTests {
     }
 
     @Test
+    void rejectsOverlongMessageBeforeCallingProvider() {
+        String message = new String(new char[4001]).replace('\0', '字');
+        assertThatThrownBy(() -> service.chat(message, Result.class))
+                .isInstanceOf(InvalidStructuredOutputRequestException.class)
+                .hasMessage("message 长度不能超过 4000 个字符");
+        server.verify();
+    }
+
+    @Test
+    void rejectsNonDeserializableTypeBeforeCallingProvider() {
+        assertThatThrownBy(() -> service.chat("生成结果", NoCreatorResult.class))
+                .isInstanceOf(InvalidStructuredOutputRequestException.class)
+                .hasMessageContaining("反序列化");
+        server.verify();
+    }
+
+    @Test
     void retriesInvalidJsonAndThenReturnsValidData() {
         server.expect(once(), requestTo("https://example.test/v1/chat/completions"))
                 .andRespond(withSuccess(completion("not json"), MediaType.APPLICATION_JSON));
@@ -226,6 +244,13 @@ class OpenAiCompatibleChatServiceTests {
 
     public static class Result {
         private String value;
+        public String getValue() { return value; }
+        public void setValue(String value) { this.value = value; }
+    }
+
+    public static class NoCreatorResult {
+        private String value;
+        public NoCreatorResult(String value) { this.value = value; }
         public String getValue() { return value; }
         public void setValue(String value) { this.value = value; }
     }
