@@ -66,12 +66,13 @@
 
 - 创建：`docs/testing/2026-08-01-ai-development-governance-test-report.md`
 - 修改：`docs/plans/2026-08-01-ai-development-governance.md`
+- 修改：`.gitignore`
 
-- [x] 检查所有 Markdown 相对链接目标存在，不检查代码示例中的占位路径（19 个项目 Markdown 文件、25 个相对链接，0 个失效）。
+- [x] 检查所有 Markdown 相对链接目标存在，不检查代码示例中的占位路径（20 个受 Git 管理的项目 Markdown 文件、27 个相对链接，0 个失效）。
 - [x] 运行 `./mvnw clean test`，记录测试总数、失败、错误和跳过数（63 / 0 / 0 / 0）。
 - [x] 运行 `javap -verbose target/classes/com/jyong/ai/JyongAiApplication.class`，确认 Java 字节码 major version 52。
 - [x] 运行 `git diff --check`，确认没有空白错误。
-- [x] 确认 `application-local.yml` 与 `.codex/` 未被 Git 跟踪，且本地配置未进入 `target`。
+- [x] 确认 `application-local.yml` 与 `.codex/` 未被 Git 跟踪，且本地配置未进入 `target`（`.codex/` 已由 `.gitignore` 忽略）。
 - [x] 扫描 Git 跟踪文件、差异和构建产物，确认不存在疑似真实密钥。
 - [x] 根据模板生成本次中文测试报告，记录上述验证证据和已知限制（见 [测试报告](../testing/2026-08-01-ai-development-governance-test-report.md)）。
 - [ ] 独立审查全部变更，修复 Critical 和 Important 问题后重新验证。
@@ -80,4 +81,4 @@
 
 ## 完成记录
 
-已完成验证：Markdown 相对链接检查 25 项均有效；`./mvnw clean test` 共 63 项通过、失败 0、错误 0、跳过 0；应用入口字节码 major version 为 52；`git diff --check` 无空白错误；本地配置与 `.codex/` 未被跟踪，`target` 不含本地配置；Git 跟踪文件、差异和构建产物的常见疑似真实密钥扫描均为 0。详见 [测试报告](../testing/2026-08-01-ai-development-governance-test-report.md)。独立审查及最终提交待主代理复审和处理。
+已完成验证：20 个受 Git 管理的项目 Markdown 文件中的 27 个相对链接均有效；JUnit 测试共 63 项通过、失败 0、错误 0、跳过 0；应用入口字节码 major version 为 52；`git diff --check` 无空白错误；`application-local.yml` 与 `.codex/` 均未被跟踪，且 `.codex/` 已受忽略规则保护，`target` 不含本地配置；Git 跟踪文件、工作区差异和构建产物的常见疑似真实密钥扫描均为 0。详见 [测试报告](../testing/2026-08-01-ai-development-governance-test-report.md)。独立审查及最终完成结论待主代理复审和处理。
