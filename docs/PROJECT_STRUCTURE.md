@@ -23,22 +23,49 @@
 | 文件 | 作用 |
 |---|---|
 | `JyongAiApplication.java` | Spring Boot 启动入口，启用 AI 配置属性。 |
-| `config/AiProperties.java` | 集中绑定供应商、超时和结构化输出配置，并校验重试次数。 |
-| `config/RestTemplateConfig.java` | 根据配置创建带连接和读取超时的 HTTP 客户端。 |
+| `config/AiProperties.java` | 集中绑定供应商、同步/流式超时、有界执行器和结构化输出配置，并校验取值范围。 |
+| `config/RestTemplateConfig.java` | 创建共享连接超时、分别使用同步和流式读取超时的两个 HTTP 客户端。 |
+| `config/AiStreamingConfig.java` | 根据流式线程数和队列配置创建独立的有界 `ThreadPoolTaskExecutor`。 |
 
 ### 2.2 通用聊天接口
 
 | 文件 | 作用 |
 |---|---|
-| `service/AiChatService.java` | 模型调用统一入口；同时定义文本调用和泛型 JSON 调用。 |
-| `service/impl/OpenAiCompatibleChatService.java` | OpenAI Chat Completions 兼容实现；负责请求映射、`response_format`、结构化重试和上游异常分类。 |
-| `service/impl/MockAiChatService.java` | 默认本地 Mock 实现，不访问网络。 |
-| `controller/AiChatController.java` | 暴露普通文本聊天 REST API。 |
+| `service/AiChatService.java` | 模型调用统一入口；定义同步及观察者式流式的文本和泛型 JSON 调用。 |
+| `service/impl/OpenAiCompatibleChatService.java` | OpenAI Chat Completions 兼容实现；负责同步/流请求映射、delta 聚合、`response_format`、结构化重试和安全上游异常分类。 |
+| `service/impl/MockAiChatService.java` | 默认本地 Mock 实现，不访问网络；提供可预测的同步流式回调。 |
+| `controller/AiChatController.java` | 暴露普通文本 JSON API 与由有界执行器驱动的文本 SSE API。 |
 | `model/ChatRequest.java` | 文本聊天请求及 Bean Validation 约束。 |
 | `model/ChatResponse.java` | 文本响应、供应商和模型信息。 |
 | `model/ErrorResponse.java` | 所有 REST 错误的统一响应结构。 |
 
-### 2.3 结构化输出通用能力
+### 2.3 流式调用通用能力
+
+目录：`src/main/java/com/jyong/ai/streaming`。公共协议与 SSE 解析均在主代码中，测试目录不承载运行时实现。
+
+| 文件 | 作用 |
+|---|---|
+| `streaming/ChatStreamObserver.java` | 定义订阅、尝试开始、文本增量、完成和安全错误回调。 |
+| `streaming/StreamCancellation.java` | 提供线程安全、幂等的取消句柄，通过关闭已注册资源解除阻塞读取。 |
+| `streaming/model/ChatStreamChunk.java` | 保存增量文本、供应商、模型和所属尝试次数。 |
+| `streaming/model/AiStreamError.java` | 只保存稳定错误码和安全消息。 |
+| `streaming/sse/SseEvent.java` | 表示解析后的单个 SSE `data` 事件。 |
+| `streaming/sse/OpenAiSseParser.java` | 处理 UTF-8 SSE 帧、LF/CRLF、多 `data:` 行和 `[DONE]`，不解析业务 JSON。 |
+| `streaming/web/ChatSseEvent.java` | 把文本观察者事件适配为具名 `SseEmitter` 事件，并统一终止、取消和资源释放。 |
+
+文本 REST 流调用链：
+
+```text
+POST /api/ai/chat/stream
+  -> AiChatController
+  -> aiStreamingTaskExecutor
+  -> AiChatService.chatStream(message, observer)
+  -> OpenAI-compatible SSE / Mock 回调
+  -> ChatSseEvent
+  -> attempt-start / delta / complete 或 error
+```
+
+### 2.4 结构化输出通用能力
 
 目录：`src/main/java/com/jyong/ai/structured`。这些代码不依赖文档摘要业务，可供后续其他 AI 功能复用。
 
@@ -72,7 +99,17 @@
   -> StructuredChatResponse<ResponseType>
 ```
 
-### 2.4 文档摘要业务
+结构化流调用链：
+
+```text
+业务代码
+  -> AiChatService.chatStream(message, ResponseType.class, observer)
+  -> attempt-start / 原始 JSON delta
+  -> 完整聚合与 StructuredOutputValidator
+  -> StructuredChatResponse<ResponseType> 或下一次 attempt-start
+```
+
+### 2.5 文档摘要业务
 
 目录：`src/main/java/com/jyong/ai/document`。
 
@@ -104,7 +141,7 @@ DocumentSummaryController
   -> DocumentSummaryMerger
 ```
 
-### 2.5 统一异常处理
+### 2.6 统一异常处理
 
 | 文件 | 作用 |
 |---|---|
@@ -124,9 +161,12 @@ DocumentSummaryController
 |---|---|
 | `src/test/java/com/jyong/ai` | 与主代码包对应的单元测试、Web 层测试和 HTTP 映射测试。 |
 | `src/test/java/com/jyong/ai/structured/schema/fixture` | 仅用于验证 Schema 生成行为的 DTO。 |
+| `src/test/java/com/jyong/ai/streaming` | 取消句柄、公共模型和 SSE 解析器测试。 |
 | `src/test/resources/test-data/document-summary/request.json` | 文档摘要输入样例。 |
 | `src/test/resources/test-data/document-summary/model-response.json` | 模拟模型返回数据。 |
 | `src/test/resources/test-data/document-summary/expected-response.json` | 期望业务响应。 |
+| `src/test/resources/test-data/streaming-chat/*.txt` | SSE 协议边界及 OpenAI-compatible 文本、结构化尝试输入。 |
+| `src/test/resources/test-data/streaming-chat/expected-events.json` | 记录输入夹具对应的预期尝试、delta、最终文本和结构化结果。 |
 
 测试目录不得保存可供生产复用的 Schema、解析、校验或重试实现。
 
@@ -136,8 +176,8 @@ DocumentSummaryController
 |---|---|
 | `AGENTS.md` | 项目协作强制规则摘要；开始任务时优先完整阅读。 |
 | `docs/standards/` | 长期遵守的开发、文档与协作规范；入口为 `AI_DEVELOPMENT_GUIDE.md`。 |
-| `docs/designs/` | 通用能力、架构与重要功能的技术设计；包括 `2026-08-01-ai-development-governance-design.md`、`2026-08-01-structured-ai-output-design.md`。 |
-| `docs/features/` | 已实现功能的使用方式、流程与边界；入口为 `structured-output.md`、`document-summary.md`。 |
+| `docs/designs/` | 通用能力、架构与重要功能的技术设计；包括 `2026-08-01-ai-development-governance-design.md`、`2026-08-01-structured-ai-output-design.md`、`2026-08-01-streaming-ai-chat-design.md`。 |
+| `docs/features/` | 已实现功能的使用方式、流程与边界；入口为 `streaming-ai-chat.md`、`structured-output.md`、`document-summary.md`。 |
 | `docs/plans/` | 中文实施计划、执行复选框与完成证据；可参考 `2026-08-01-structured-ai-output.md`。 |
 | `docs/testing/` | 重要功能的测试输入、输出、环境与结果报告；目录说明见 `README.md`。 |
 | `docs/templates/` | 可复用文档模板；入口为 `TEST_REPORT_TEMPLATE.md`。 |
@@ -147,6 +187,8 @@ README 保持项目概览和使用入口。算法、协议、重试机制、合�
 ## 6. 推荐扩展入口
 
 - 新增模型供应商：实现 `AiChatService`，复用 `structured` 包的 Schema、提示词和校验能力。
+- 新增流式模型供应商：同时实现两个 `chatStream` 重载，遵守取消句柄、单终态、安全错误和结构化 attempt 重置语义。
+- 新增固定结构化 SSE 业务：定义明确的请求/响应 DTO 和专用端点，不允许 HTTP 客户端选择任意 Java 类型。
 - 新增 JSON 返回 DTO：使用标准 JavaBean、具体泛型、Bean Validation 和递归 `@Valid`。
 - 新增业务结构约束：在通用结构校验之后增加独立业务 Validator，不要把业务规则写入通用 Schema 工具。
 - 新增提示词：放入 `src/main/resources/prompts/<业务名称>/`，通过专用加载器读取。

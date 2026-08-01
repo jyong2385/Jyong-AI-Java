@@ -1,0 +1,36 @@
+{
+  "textSuccess": {
+    "upstreamSse": "openai-text-success.txt",
+    "attemptStarts": [1],
+    "deltas": ["你", "好"],
+    "complete": {
+      "content": "你好",
+      "provider": "openai-compatible",
+      "model": "demo-model"
+    }
+  },
+  "structuredRetry": {
+    "attempts": [
+      {
+        "attempt": 1,
+        "upstreamSse": "openai-structured-attempt-1-invalid.txt",
+        "deltas": ["not ", "json-private"],
+        "accepted": false
+      },
+      {
+        "attempt": 2,
+        "upstreamSse": "openai-structured-attempt-2-valid.txt",
+        "deltas": ["{\"value\":", "\"fixed\"}"],
+        "accepted": true
+      }
+    ],
+    "complete": {
+      "data": {
+        "value": "fixed"
+      },
+      "provider": "openai-compatible",
+      "model": "demo-model",
+      "attempts": 2
+    }
+  }
+}

@@ -33,12 +33,16 @@ curl -X POST http://localhost:8080/api/ai/chat \
   -d '{"message":"你好，请介绍一下大语言模型"}'
 ```
 
+流式文本接口为 `POST /api/ai/chat/stream`，接收相同请求体并返回具名 SSE 事件；事件概览见下表，完整协议、取消与超时边界见[流式 AI 聊天功能说明](docs/features/streaming-ai-chat.md)。
+
 ## 主要接口与运行边界
 
 | 接口或能力 | 用途 | 详细说明 |
 |---|---|---|
 | `POST /api/ai/chat` | 发送普通文本聊天请求。 | [项目结构导航](docs/PROJECT_STRUCTURE.md) |
+| `POST /api/ai/chat/stream` | 依次返回 `attempt-start`、`delta` 与 `complete`，失败时返回安全的 `error` SSE 事件。 | [流式 AI 聊天功能说明](docs/features/streaming-ai-chat.md) |
 | `AiChatService.chat(message, ResponseType.class)` | 以具体 Java 类型请求结构化 JSON。 | [结构化输出功能说明](docs/features/structured-output.md) |
+| `AiChatService.chatStream(...)` | 通过观察者接收文本或结构化增量，并以相同 DTO 完成。 | [流式 AI 聊天功能说明](docs/features/streaming-ai-chat.md) |
 | `POST /api/ai/document-summary` | 根据大纲树和正文切片生成全文摘要，并尝试补充非叶子节点摘要。 | [文档大纲摘要功能说明](docs/features/document-summary.md) |
 
 默认 Mock 可用于应用启动、文本接口和类型调用的连通性演示。其泛型 JSON 调用只会反射创建空 JavaBean，不生成 Schema、不执行 JSON 或 Bean Validation，也不重试；文档摘要接口因此可能返回 `docSummary: null`。要获得真实、受结构化约束的模型结果，应配置 `ai.provider=openai-compatible`；具体协议、校验和重试边界见对应功能说明。
@@ -61,6 +65,11 @@ curl -X POST http://localhost:8080/api/ai/chat \
 | `AI_MODEL` | `gpt-3.5-turbo` | 服务支持的模型名称 |
 | `AI_CONNECT_TIMEOUT_MS` | `5000` | 连接超时毫秒数 |
 | `AI_READ_TIMEOUT_MS` | `30000` | 响应读取超时毫秒数 |
+| `AI_STREAM_READ_TIMEOUT_MS` | `300000` | 流式上游响应的网络空闲超时毫秒数 |
+| `AI_STREAM_SSE_TIMEOUT_MS` | `0` | 下游 SSE 生命周期超时；`0` 表示不设置服务端超时 |
+| `AI_STREAM_CORE_POOL_SIZE` | `2` | 流式执行器核心线程数 |
+| `AI_STREAM_MAX_POOL_SIZE` | `8` | 流式执行器最大线程数 |
+| `AI_STREAM_QUEUE_CAPACITY` | `32` | 流式执行器等待队列容量 |
 | `AI_STRUCTURED_MAX_ATTEMPTS` | `3` | 结构化输出总尝试次数，范围 1—5 |
 | `AI_STRUCTURED_RESPONSE_FORMAT` | `json-object` | `json-schema`、`json-object` 或 `prompt-only` |
 
@@ -80,7 +89,7 @@ export AI_MODEL=gpt-3.5-turbo
 - [项目结构与扩展入口](docs/PROJECT_STRUCTURE.md)：代码阅读和目录导航。
 - [开发协作规范](docs/standards/AI_DEVELOPMENT_GUIDE.md)：计划、分支、提交、测试和文档规则。
 - [技术设计](docs/designs/)：架构与重要功能设计；例如 [AI 协作开发治理设计](docs/designs/2026-08-01-ai-development-governance-design.md)。
-- [功能说明](docs/features/)：已实现功能的使用方式和边界，包括 [结构化输出](docs/features/structured-output.md) 与 [文档大纲摘要](docs/features/document-summary.md)。
+- [功能说明](docs/features/)：已实现功能的使用方式和边界，包括 [流式 AI 聊天](docs/features/streaming-ai-chat.md)、[结构化输出](docs/features/structured-output.md) 与 [文档大纲摘要](docs/features/document-summary.md)。
 - [实施计划](docs/plans/)：中文计划、执行复选框和完成证据。
 - [测试报告](docs/testing/README.md)：重要功能的可复核测试记录。
 - [文档模板](docs/templates/TEST_REPORT_TEMPLATE.md)：测试报告等可复用模板。

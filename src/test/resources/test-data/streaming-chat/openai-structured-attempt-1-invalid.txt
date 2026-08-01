@@ -1,0 +1,7 @@
+data: {"choices":[{"delta":{"content":"not "}}]}
+
+data: {"choices":[{"delta":{"content":"json-private"}}]}
+
+data: [DONE]
+
+: end of fixture

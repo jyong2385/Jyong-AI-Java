@@ -1,0 +1,7 @@
+data: {"choices":[{"delta":{"content":"{\"value\":"}}]}
+
+data: {"choices":[{"delta":{"content":"\"fixed\"}"}}]}
+
+data: [DONE]
+
+: end of fixture
