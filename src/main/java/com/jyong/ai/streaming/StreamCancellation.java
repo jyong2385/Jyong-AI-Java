@@ -11,7 +11,8 @@ import java.util.concurrent.atomic.AtomicReference;
  *
  * <p>取消会立即关闭当前已注册资源，从而解除响应 body 上可能正在阻塞的网络读取；先取消后注册的资源
  * 也会被立即关闭。DNS、连接建立和等待响应头阶段尚不存在可注册的 {@link Closeable}，因此不能由本句柄
- * 即时中止，必须由客户端连接超时和流式读取超时兜底。</p>
+ * 即时中止；连接建立和等待响应头分别依赖客户端连接超时和流式读取超时，DNS 解析由 JVM/操作系统
+ * resolver 控制，不能由本项目保证即时取消或严格超时。</p>
  */
 public final class StreamCancellation {
 

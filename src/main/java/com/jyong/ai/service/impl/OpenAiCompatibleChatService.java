@@ -27,6 +27,7 @@ import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.InvalidMediaTypeException;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
@@ -288,7 +289,12 @@ public class OpenAiCompatibleChatService implements AiChatService {
                                       StringBuilder content,
                                       ChatStreamObserver<ChatResponse> observer,
                                       StreamCancellation cancellation) throws IOException {
-        MediaType contentType = response.getHeaders().getContentType();
+        MediaType contentType;
+        try {
+            contentType = response.getHeaders().getContentType();
+        } catch (InvalidMediaTypeException exception) {
+            throw invalidStreamResponse(exception);
+        }
         if (contentType == null || !MediaType.TEXT_EVENT_STREAM.isCompatibleWith(contentType)) {
             rejectNonSseResponse(response.getBody(), cancellation);
         }
@@ -331,11 +337,15 @@ public class OpenAiCompatibleChatService implements AiChatService {
 
     private void notifyError(ChatStreamObserver<?> observer, StreamCancellation cancellation,
                              AtomicBoolean terminalStarted, String code, String message) {
-        cancellation.cancel();
         if (!terminalStarted.compareAndSet(false, true)) {
+            cancellation.cancel();
             return;
         }
-        notifyReservedError(observer, cancellation, code, message);
+        boolean cancelled = cancellation.isCancelled();
+        cancellation.cancel();
+        notifyReservedError(observer, cancellation,
+                cancelled ? "CANCELLED" : code,
+                cancelled ? "请求已取消" : message);
     }
 
     private void notifyReservedError(ChatStreamObserver<?> observer, StreamCancellation cancellation,

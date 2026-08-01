@@ -288,6 +288,39 @@ class OpenAiCompatibleChatServiceTests {
     }
 
     @Test
+    void mapsMalformedResponseContentTypeToInvalidResponse() {
+        TrackingResponse response = TrackingResponse.malformedContentType(
+                "{\"error\":{}}", "not a media type");
+
+        RecordingObserver observer = stream(response);
+
+        assertSingleError(observer, "UPSTREAM_INVALID_RESPONSE", "AI 服务返回了无效响应");
+        assertThat(response.closed).isTrue();
+        assertThat(response.body.closed).isTrue();
+    }
+
+    @Test
+    void acceptsAndParsesNonSseBodyAtExactSafetyBoundary() {
+        String prefix = "{\"error\":{\"padding\":\"";
+        String suffix = "\"}}";
+        int paddingLength = 64 * 1024
+                - prefix.getBytes(StandardCharsets.UTF_8).length
+                - suffix.getBytes(StandardCharsets.UTF_8).length;
+        String padding = new String(new char[paddingLength]).replace('\0', 'x');
+        byte[] body = (prefix + padding + suffix).getBytes(StandardCharsets.UTF_8);
+        CountingInputStream input = new CountingInputStream(body);
+        TrackingResponse response = TrackingResponse.json(input);
+
+        RecordingObserver observer = stream(response);
+
+        assertThat(body).hasSize(64 * 1024);
+        assertSingleError(observer, "UPSTREAM_ERROR", "AI 服务调用失败");
+        assertThat(input.bytesRead.get()).isEqualTo(64 * 1024);
+        assertThat(input.closed.get()).isTrue();
+        assertThat(response.closed).isTrue();
+    }
+
+    @Test
     void classifiesConnectionAndReadTimeoutFailuresOnceWithoutThrowing() {
         assertStreamResourceFailure(new ConnectException("connection refused"),
                 "UPSTREAM_ERROR", "AI 服务调用失败");
@@ -335,6 +368,67 @@ class OpenAiCompatibleChatServiceTests {
         } finally {
             executor.shutdownNow();
         }
+    }
+
+    @Test
+    void cancellationClosesBlockingNonSseBodyAndWinsOverReadFailure() throws Exception {
+        BlockingInputStream input = new BlockingInputStream();
+        TrackingResponse response = TrackingResponse.json(input);
+        TrackingExchange exchange = new TrackingExchange(response);
+        OpenAiCompatibleChatService streamingService = createService(
+                restTemplate, new RestTemplate(exchange), properties);
+        RecordingObserver observer = new RecordingObserver();
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            Future<?> call = executor.submit(() -> streamingService.chatStream("hello", observer));
+            assertThat(observer.subscribed.await(2, TimeUnit.SECONDS)).isTrue();
+            assertThat(input.readStarted.await(2, TimeUnit.SECONDS)).isTrue();
+
+            observer.cancellation.cancel();
+
+            call.get(2, TimeUnit.SECONDS);
+            assertSingleError(observer, "CANCELLED", "请求已取消");
+            assertThat(response.closed).isTrue();
+            assertThat(input.closed.get()).isTrue();
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void cancellationDuringRequestCreationWinsOverResourceAccessTimeout() {
+        RecordingObserver observer = new RecordingObserver();
+        RestTemplate failingClient = new RestTemplate((uri, method) -> {
+            observer.cancellation.cancel();
+            throw new SocketTimeoutException("private request creation timeout");
+        });
+        OpenAiCompatibleChatService failingService = createService(restTemplate, failingClient, properties);
+
+        assertThatCode(() -> failingService.chatStream("hello", observer)).doesNotThrowAnyException();
+
+        assertSingleError(observer, "CANCELLED", "请求已取消");
+    }
+
+    @Test
+    void cancellationWhileWaitingForResponseWinsOverHttpFailure() {
+        RecordingObserver observer = new RecordingObserver();
+        TrackingResponse response = TrackingResponse.http(
+                HttpStatus.INTERNAL_SERVER_ERROR, "private upstream failure");
+        RestTemplate failingClient = new RestTemplate((uri, method) ->
+                new TrackingRequest(uri, method, response) {
+                    @Override
+                    public ClientHttpResponse execute() {
+                        observer.cancellation.cancel();
+                        return response;
+                    }
+                });
+        OpenAiCompatibleChatService failingService = createService(restTemplate, failingClient, properties);
+
+        assertThatCode(() -> failingService.chatStream("hello", observer)).doesNotThrowAnyException();
+
+        assertSingleError(observer, "CANCELLED", "请求已取消");
+        assertThat(response.closed).isTrue();
+        assertThat(response.body.closed).isTrue();
     }
 
     @Test
@@ -719,7 +813,7 @@ class OpenAiCompatibleChatServiceTests {
         }
     }
 
-    private static final class TrackingRequest implements ClientHttpRequest {
+    private static class TrackingRequest implements ClientHttpRequest {
         private final URI uri;
         private final HttpMethod method;
         private final TrackingResponse response;
@@ -816,8 +910,20 @@ class OpenAiCompatibleChatServiceTests {
             return new TrackingResponse(HttpStatus.OK, input, null, MediaType.APPLICATION_JSON);
         }
 
+        private static TrackingResponse json(BlockingInputStream input) {
+            return new TrackingResponse(HttpStatus.OK, input, null, MediaType.APPLICATION_JSON);
+        }
+
         private static TrackingResponse emptyJson() {
             return new TrackingResponse(HttpStatus.OK, null, null, MediaType.APPLICATION_JSON);
+        }
+
+        private static TrackingResponse malformedContentType(String content, String contentType) {
+            TrackingInputStream input = new TrackingInputStream(content.getBytes(StandardCharsets.UTF_8));
+            TrackingResponse response = new TrackingResponse(
+                    HttpStatus.OK, input, input, MediaType.APPLICATION_JSON);
+            response.headers.set(HttpHeaders.CONTENT_TYPE, contentType);
+            return response;
         }
 
         private static TrackingResponse http(HttpStatus status, String content) {
