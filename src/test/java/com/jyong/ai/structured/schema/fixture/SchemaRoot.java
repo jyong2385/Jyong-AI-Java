@@ -11,8 +11,10 @@ public class SchemaRoot {
     @Valid
     private SchemaChild child;
     @Valid
-    @Size(min = 1, max = 3)
+    @Size(max = 3)
     private List<SchemaRoot> children;
+    @Size(min = 1, max = 2)
+    private List<String> labels;
     private Map<String, Integer> scores;
 
     public String getTitle() { return title; }
@@ -23,6 +25,8 @@ public class SchemaRoot {
     public void setChild(SchemaChild child) { this.child = child; }
     public List<SchemaRoot> getChildren() { return children; }
     public void setChildren(List<SchemaRoot> children) { this.children = children; }
+    public List<String> getLabels() { return labels; }
+    public void setLabels(List<String> labels) { this.labels = labels; }
     public Map<String, Integer> getScores() { return scores; }
     public void setScores(Map<String, Integer> scores) { this.scores = scores; }
 

@@ -11,6 +11,7 @@ import com.jyong.ai.structured.prompt.StructuredOutputPromptBuilder;
 import com.jyong.ai.structured.schema.JsonSchemaGenerator;
 import com.jyong.ai.structured.validation.StructuredOutputValidator;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.annotation.JsonCreator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
@@ -142,6 +143,17 @@ class OpenAiCompatibleChatServiceTests {
     }
 
     @Test
+    void rejectsUnusableJsonCreatorsBeforeCallingProvider() {
+        assertThatThrownBy(() -> service.chat("生成结果", DisabledCreatorResult.class))
+                .isInstanceOf(InvalidStructuredOutputRequestException.class)
+                .hasMessageContaining("反序列化");
+        assertThatThrownBy(() -> service.chat("生成结果", UnnamedCreatorResult.class))
+                .isInstanceOf(InvalidStructuredOutputRequestException.class)
+                .hasMessageContaining("反序列化");
+        server.verify();
+    }
+
+    @Test
     void retriesInvalidJsonAndThenReturnsValidData() {
         server.expect(once(), requestTo("https://example.test/v1/chat/completions"))
                 .andRespond(withSuccess(completion("not json"), MediaType.APPLICATION_JSON));
@@ -253,6 +265,28 @@ class OpenAiCompatibleChatServiceTests {
         public NoCreatorResult(String value) { this.value = value; }
         public String getValue() { return value; }
         public void setValue(String value) { this.value = value; }
+    }
+
+    public static class DisabledCreatorResult {
+        private String value;
+        @JsonCreator(mode = JsonCreator.Mode.DISABLED)
+        public DisabledCreatorResult(String value) { this.value = value; }
+        public String getValue() { return value; }
+        public void setValue(String value) { this.value = value; }
+    }
+
+    public static class UnnamedCreatorResult {
+        private String first;
+        private String second;
+        @JsonCreator
+        public UnnamedCreatorResult(String first, String second) {
+            this.first = first;
+            this.second = second;
+        }
+        public String getFirst() { return first; }
+        public void setFirst(String first) { this.first = first; }
+        public String getSecond() { return second; }
+        public void setSecond(String second) { this.second = second; }
     }
 
     private void assertCode(String code) {

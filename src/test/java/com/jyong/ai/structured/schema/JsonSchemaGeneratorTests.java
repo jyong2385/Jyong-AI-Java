@@ -23,18 +23,19 @@ class JsonSchemaGeneratorTests {
         assertThat(root.path("type").asText()).isEqualTo("object");
         assertThat(root.path("additionalProperties").asBoolean()).isFalse();
         assertThat(root.path("required")).extracting(JsonNode::asText)
-                .containsExactly("child", "children", "scores", "status", "title");
+                .containsExactly("child", "children", "labels", "scores", "status", "title");
         assertThat(root.path("properties").path("status").path("enum"))
                 .extracting(JsonNode::asText).containsExactly("DRAFT", "READY");
         JsonNode children = root.path("properties").path("children");
         assertThat(children.path("type").asText()).isEqualTo("array");
-        assertThat(children.path("minItems").asInt()).isEqualTo(1);
         assertThat(children.path("maxItems").asInt()).isEqualTo(3);
         assertThat(children.path("items").path("$ref").asText()).isEqualTo(ref(SchemaRoot.class));
         assertThat(root.path("properties").path("child").path("$ref").asText())
                 .isEqualTo(ref(com.jyong.ai.structured.schema.fixture.SchemaChild.class));
         assertThat(root.path("properties").path("scores").path("additionalProperties").path("type").asText())
                 .isEqualTo("integer");
+        assertThat(root.path("properties").path("labels").path("minItems").asInt()).isEqualTo(1);
+        assertThat(root.path("properties").path("labels").path("maxItems").asInt()).isEqualTo(2);
         assertThat(generator.generate(SchemaRoot.class)).isEqualTo(schema);
     }
 

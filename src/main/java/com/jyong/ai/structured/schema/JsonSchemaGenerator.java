@@ -1,11 +1,11 @@
 package com.jyong.ai.structured.schema;
 
-import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.databind.BeanDescription;
 import com.fasterxml.jackson.databind.JavaType;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.introspect.BeanPropertyDefinition;
+import com.fasterxml.jackson.databind.exc.InvalidDefinitionException;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.springframework.stereotype.Component;
@@ -13,14 +13,17 @@ import org.springframework.stereotype.Component;
 import javax.validation.constraints.Size;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 使用 Jackson 可见属性生成项目所需的 JSON Schema 子集。
@@ -52,6 +55,9 @@ public class JsonSchemaGenerator {
         mergeRoot(schema, root);
         if (definitions.size() > 0) {
             schema.set("$defs", definitions);
+        }
+        for (Map.Entry<Class<?>, String> entry : registered.entrySet()) {
+            verifyDeserializable(entry.getKey(), definitions.path(entry.getValue()), schema);
         }
         return schema;
     }
@@ -104,9 +110,6 @@ public class JsonSchemaGenerator {
             ArrayNode required = objectMapper.createArrayNode();
 
             BeanDescription description = objectMapper.getDeserializationConfig().introspect(type);
-            if (!canCreate(description)) {
-                throw unsupported("类型无法被 Jackson 反序列化: " + raw.getName());
-            }
             List<BeanPropertyDefinition> beanProperties = new ArrayList<>(description.findProperties());
             beanProperties.sort(Comparator.comparing(BeanPropertyDefinition::getName));
             for (BeanPropertyDefinition property : beanProperties) {
@@ -170,12 +173,61 @@ public class JsonSchemaGenerator {
         return schema;
     }
 
-    private boolean canCreate(BeanDescription description) {
-        if (description.findDefaultConstructor() != null) return true;
-        return description.getConstructors().stream()
-                .anyMatch(constructor -> constructor.hasAnnotation(JsonCreator.class))
-                || description.getFactoryMethods().stream()
-                .anyMatch(method -> method.hasAnnotation(JsonCreator.class));
+    private void verifyDeserializable(Class<?> type, JsonNode definition, JsonNode rootSchema) {
+        try {
+            // 使用符合 Schema 的最小样例实际执行反序列化，验证 creator 与对象结构确实兼容。
+            JsonNode sample = sampleValue(definition, rootSchema, new HashSet<String>());
+            objectMapper.treeToValue(sample, type);
+        } catch (InvalidDefinitionException exception) {
+            throw unsupported("类型无法被 Jackson 反序列化: " + type.getName());
+        } catch (JsonProcessingException exception) {
+            throw unsupported("类型无法按生成的 Schema 反序列化: " + type.getName());
+        }
+    }
+
+    private JsonNode sampleValue(JsonNode definition, JsonNode rootSchema, Set<String> references) {
+        if (definition.has("$ref")) {
+            String reference = definition.path("$ref").asText();
+            if (!references.add(reference)) throw unsupported("递归类型没有可终止的 JSON 结构");
+            JsonNode sample = sampleValue(rootSchema.at(reference.substring(1)), rootSchema, references);
+            references.remove(reference);
+            return sample;
+        }
+        String kind = definition.path("type").asText();
+        if ("object".equals(kind)) {
+            ObjectNode object = objectMapper.createObjectNode();
+            JsonNode properties = definition.path("properties");
+            for (JsonNode required : definition.path("required")) {
+                object.set(required.asText(), sampleValue(
+                        properties.path(required.asText()), rootSchema, references));
+            }
+            return object;
+        }
+        if ("array".equals(kind)) {
+            ArrayNode array = objectMapper.createArrayNode();
+            int minimum = definition.path("minItems").asInt(0);
+            for (int index = 0; index < minimum; index++) {
+                array.add(sampleValue(definition.path("items"), rootSchema, references));
+            }
+            return array;
+        }
+        if (definition.path("enum").isArray() && definition.path("enum").size() > 0) {
+            return definition.path("enum").get(0);
+        }
+        if ("string".equals(kind)) {
+            int minimum = definition.path("minLength").asInt(0);
+            return objectMapper.getNodeFactory().textNode(repeat('x', minimum));
+        }
+        if ("integer".equals(kind)) return objectMapper.getNodeFactory().numberNode(0);
+        if ("number".equals(kind)) return objectMapper.getNodeFactory().numberNode(0.0);
+        if ("boolean".equals(kind)) return objectMapper.getNodeFactory().booleanNode(false);
+        throw unsupported("无法为类型生成反序列化预检样例");
+    }
+
+    private String repeat(char value, int count) {
+        StringBuilder result = new StringBuilder(count);
+        for (int index = 0; index < count; index++) result.append(value);
+        return result.toString();
     }
 
     private void mergeRoot(ObjectNode target, JsonNode root) {
