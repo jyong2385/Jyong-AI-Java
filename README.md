@@ -28,6 +28,8 @@ src/main/java/com/jyong/ai/
 - `docs/superpowers/specs/`
 - `docs/plans/`
 
+更完整的目录、关键文件职责和扩展入口请阅读 [`docs/PROJECT_STRUCTURE.md`](docs/PROJECT_STRUCTURE.md)。
+
 ## 快速开始
 
 运行测试：
@@ -82,8 +84,36 @@ export AI_MODEL=gpt-3.5-turbo
 | `AI_MODEL` | `gpt-3.5-turbo` | 服务支持的模型名称 |
 | `AI_CONNECT_TIMEOUT_MS` | `5000` | 连接超时毫秒数 |
 | `AI_READ_TIMEOUT_MS` | `30000` | 响应读取超时毫秒数 |
+| `AI_STRUCTURED_MAX_ATTEMPTS` | `3` | JSON 格式错误时的总尝试次数，范围 1—5 |
+| `AI_STRUCTURED_RESPONSE_FORMAT` | `json-object` | `json-schema`、`json-object` 或 `prompt-only` |
 
 不同服务支持的模型名称会变化，请以你所使用服务的文档为准。
+
+## 文本与 JSON 结构化调用
+
+普通文本调用保持原有接口：
+
+```java
+ChatResponse response = aiChatService.chat("解释什么是 RAG");
+```
+
+需要 JSON 时，调用方直接传入目标 Java 类：
+
+```java
+StructuredChatResponse<DocumentSummaryResponse> response =
+        aiChatService.chat(prompt, DocumentSummaryResponse.class);
+DocumentSummaryResponse data = response.getData();
+```
+
+框架会根据 `DocumentSummaryResponse.class` 生成 JSON Schema，并依次执行完整 JSON 解析、Schema 校验、未知字段拒绝、严格反序列化和 Bean Validation。只有模型内容格式或结构错误才会重试；鉴权、网络、超时和上游 HTTP 错误会立即返回。
+
+Schema 工具也可以独立使用：
+
+```java
+JsonNode schema = jsonSchemaGenerator.generate(DocumentSummaryResponse.class);
+```
+
+系统不会删除 Markdown 围栏、补全括号或丢弃未知字段来“修复”模型输出，以免把错误数据伪装成有效结果。
 
 ## 错误响应
 
@@ -101,7 +131,7 @@ export AI_MODEL=gpt-3.5-turbo
 
 ## 文档大纲摘要生成
 
-接口会根据完整大纲树、节点正文切片和已有叶子摘要，通过一次 AI 调用生成全部非叶子节点摘要与全文摘要：
+接口会根据完整大纲树、节点正文切片和已有叶子摘要生成全部非叶子节点摘要与全文摘要。正常情况下只调用一次；JSON 格式或通用结构错误时会在配置上限内重试：
 
 ```bash
 curl -X POST http://localhost:8080/api/ai/document-summary \
@@ -109,7 +139,7 @@ curl -X POST http://localhost:8080/api/ai/document-summary \
   --data-binary @src/test/resources/test-data/document-summary/request.json
 ```
 
-服务返回前会严格校验根节点数量、节点 ID、标题、顺序、层级和叶子摘要。模型修改结构、返回非 JSON、生成空摘要或超过长度限制时，接口返回 `502 AI_INVALID_SUMMARY_RESPONSE`，不会暴露模型原文。
+服务返回前会严格校验根节点数量、节点 ID、标题、顺序、层级和叶子摘要。结构化输出重试耗尽时返回 `502 AI_INVALID_STRUCTURED_OUTPUT`；模型虽返回合法 JSON 但违反摘要领域规则时返回 `502 AI_INVALID_SUMMARY_RESPONSE`。两种错误都不会暴露模型原文。
 
 相关资源：
 
@@ -118,7 +148,7 @@ curl -X POST http://localhost:8080/api/ai/document-summary \
 - 模型响应数据：`src/test/resources/test-data/document-summary/model-response.json`
 - 期望结果数据：`src/test/resources/test-data/document-summary/expected-response.json`
 
-当前版本将整份输入一次性发送给模型，适合能放入模型上下文窗口的文档。超长文档的分层批处理不在本阶段范围内。
+当前版本每次尝试都会将整份输入发送给模型，适合能放入模型上下文窗口的文档。超长文档的分层批处理不在本阶段范围内。
 
 本地使用被 Git 忽略的 `application-local.yml` 启动 DeepSeek 等兼容服务：
 

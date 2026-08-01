@@ -215,17 +215,27 @@ validator.validateResponse(request, structured.getData());
 - 文本调用、JSON 调用和文档摘要调用关系；
 - 新增模型供应商、结构化 DTO 或业务校验器时的推荐扩展点。
 
-- [ ] 用中文更新 README，增加文本模式、JSON 泛型模式、Schema 工具、配置项和重试边界示例，不包含真实密钥。
-- [ ] 创建中文 `docs/PROJECT_STRUCTURE.md`，解释主要目录和关键文件职责，并链接设计与计划文档。
-- [ ] 运行 `./mvnw clean test`，记录测试总数以及失败、错误、跳过数。
-- [ ] 运行 `javap -verbose target/classes/com/jyong/ai/JyongAiApplication.class`，确认 major version 52。
-- [ ] 运行 `git diff --check`，确认没有空白错误。
-- [ ] 确认 `application-local.yml` 仍被忽略且未进入 `target`。
-- [ ] 扫描暂存差异、Git 跟踪文件和构建产物，确认不存在密钥模式。
-- [ ] 独立代码审查，修复全部 Critical 和 Important 问题并重新验证。
-- [ ] 更新本计划所有复选框和“完成记录”。
-- [ ] 提交：`docs: document structured output workflow`。
+- [x] 用中文更新 README，增加文本模式、JSON 泛型模式、Schema 工具、配置项和重试边界示例，不包含真实密钥。
+- [x] 创建中文 `docs/PROJECT_STRUCTURE.md`，解释主要目录和关键文件职责，并链接设计与计划文档。
+- [x] 运行 `./mvnw clean test`，记录测试总数以及失败、错误、跳过数。
+- [x] 运行 `javap -verbose target/classes/com/jyong/ai/JyongAiApplication.class`，确认 major version 52。
+- [x] 运行 `git diff --check`，确认没有空白错误。
+- [x] 确认 `application-local.yml` 仍被忽略且未进入 `target`。
+- [x] 扫描暂存差异、Git 跟踪文件和构建产物，确认不存在密钥模式。
+- [x] 独立代码审查，修复全部 Critical 和 Important 问题并重新验证。
+- [x] 更新本计划所有复选框和“完成记录”。
+- [x] 提交：`docs: document structured output workflow`。
 
 ## 完成记录
 
-尚未开始实施。完成后在此记录精确测试结果、Java 字节码版本、安全扫描结果、审查结论和提交记录。
+已于 2026-08-01 在 `codex/init-spring-boot-ai` 分支完成。
+
+- 新增文本/泛型 JSON 参数化调用、Java 类转 JSON Schema、严格结构校验和默认三次有限重试。
+- 支持 `json-schema`、`json-object` 和 `prompt-only` 三种 OpenAI-compatible 结构约束方式。
+- 文档摘要已迁移到泛型 JSON 调用，并继续执行树结构、顺序和叶子摘要领域校验。
+- `./mvnw clean test`：BUILD SUCCESS；58 tests，0 failures，0 errors，0 skipped。
+- `javap -verbose target/classes/com/jyong/ai/JyongAiApplication.class`：major version 52，保持 Java 8 字节码。
+- `git diff --check` 无输出；Git 跟踪文件和 `target` 中未发现密钥模式。
+- `application-local.yml` 继续被 `.gitignore` 忽略，且未进入构建产物。
+- 独立审查发现的消息长度、Schema 定义碰撞、DTO 反序列化预检和枚举序列化问题均已修复；最终复审无 Critical 或 Important。
+- 主要提交：`228aa0f`、`dffb6d0`、`d018f54`、`5e1dd9a`、`5f962dd`、`61ff9c7`、`dc53bf8`。
