@@ -59,33 +59,33 @@
 - Produces: `AiProperties#getOpenaiCompatible(): OpenAiCompatible`
 - Produces nested getters for `baseUrl`, `apiKey`, `model`, `connectTimeoutMs`, and `readTimeoutMs`
 
-- [ ] **Step 1: Create the Maven build needed to compile tests**
+- [x] **Step 1: Create the Maven build needed to compile tests**
 
 Create `pom.xml` with parent `org.springframework.boot:spring-boot-starter-parent:2.7.18`, Java version `1.8`, dependencies `spring-boot-starter-web`, `spring-boot-starter-validation`, `spring-boot-configuration-processor` (optional), and `spring-boot-starter-test` (test scope), plus `spring-boot-maven-plugin`.
 
-- [ ] **Step 2: Write failing configuration binding tests**
+- [x] **Step 2: Write failing configuration binding tests**
 
 Use `ApplicationContextRunner` to start a context with `@EnableConfigurationProperties(AiProperties.class)`. Assert defaults are `mock`, `https://api.openai.com`, empty key, `gpt-3.5-turbo`, `5000`, and `30000`; add a second test with properties that asserts every value is overridden.
 
-- [ ] **Step 3: Run tests and verify the intended failure**
+- [x] **Step 3: Run tests and verify the intended failure**
 
 Run: `mvn -Dtest=AiPropertiesTests test`
 
 Expected: compilation failure because `AiProperties` does not exist.
 
-- [ ] **Step 4: Implement the minimal application and properties classes**
+- [x] **Step 4: Implement the minimal application and properties classes**
 
 Create `JyongAiApplication` with `@SpringBootApplication`, `@EnableConfigurationProperties(AiProperties.class)`, and `main`. Create mutable JavaBean `AiProperties` annotated `@ConfigurationProperties(prefix = "ai")`, with provider default `mock` and nested `OpenAiCompatible` defaults matching Step 2. Avoid records and APIs newer than Java 8.
 
-- [ ] **Step 5: Add safe default YAML and ignore generated/local files**
+- [x] **Step 5: Add safe default YAML and ignore generated/local files**
 
 Add the six `ai` properties to `application.yml`, backed by `AI_PROVIDER`, `AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL`, `AI_CONNECT_TIMEOUT_MS`, and `AI_READ_TIMEOUT_MS`. Extend `.gitignore` with `target/`, `.idea/`, `*.iml`, `.env`, and `application-local.yml`.
 
-- [ ] **Step 6: Add and run the context smoke test**
+- [x] **Step 6: Add and run the context smoke test**
 
 Write `@SpringBootTest` test `contextLoads()`. Run: `mvn -Dtest=AiPropertiesTests,JyongAiApplicationTests test`. Expected: PASS.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add pom.xml .gitignore src/main src/test
@@ -108,29 +108,29 @@ git commit -m "build: initialize Java 8 Spring Boot project"
 - Produces: `ChatRequest#getMessage()/setMessage(String)`
 - Produces: immutable `ChatResponse(String content, String provider, String model)` with getters
 
-- [ ] **Step 1: Write the failing mock service test**
+- [x] **Step 1: Write the failing mock service test**
 
 Instantiate `MockAiChatService`, call `chat("什么是大语言模型？")`, and assert content is `"Mock AI 收到消息：什么是大语言模型？"`, provider is `mock`, and model is `mock-model`.
 
-- [ ] **Step 2: Run the focused test and verify RED**
+- [x] **Step 2: Run the focused test and verify RED**
 
 Run: `mvn -Dtest=MockAiChatServiceTests test`
 
 Expected: compilation failure because the service and response types do not exist.
 
-- [ ] **Step 3: Implement the service boundary and deterministic mock**
+- [x] **Step 3: Implement the service boundary and deterministic mock**
 
 Define `AiChatService#chat(String)`. Implement `MockAiChatService` with `@Service` and `@ConditionalOnProperty(name="ai.provider", havingValue="mock", matchIfMissing=true)`. Return the exact response asserted by the test.
 
-- [ ] **Step 4: Add the validated request model**
+- [x] **Step 4: Add the validated request model**
 
 Create `ChatRequest` with `@NotBlank(message="message 不能为空")` and `@Size(max=4000, message="message 长度不能超过 4000 个字符")` on `message`, plus a no-argument constructor and getter/setter for Jackson.
 
-- [ ] **Step 5: Run the focused and full tests**
+- [x] **Step 5: Run the focused and full tests**
 
 Run: `mvn -Dtest=MockAiChatServiceTests test`, then `mvn test`. Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/main/java/com/jyong/ai/model src/main/java/com/jyong/ai/service src/test/java/com/jyong/ai/service
@@ -152,33 +152,33 @@ git commit -m "feat: add provider-neutral mock chat service"
 - Produces: `POST /api/ai/chat` accepting `ChatRequest` and returning `ChatResponse`
 - Produces: `ErrorResponse(String code, String message, Instant timestamp)` with getters
 
-- [ ] **Step 1: Write failing MockMvc success test**
+- [x] **Step 1: Write failing MockMvc success test**
 
 Use `@WebMvcTest(AiChatController.class)`, mock `AiChatService`, return `new ChatResponse("回答", "mock", "mock-model")`, POST JSON `{"message":"问题"}`, and assert 200 plus all three JSON fields.
 
-- [ ] **Step 2: Write failing validation tests**
+- [x] **Step 2: Write failing validation tests**
 
 POST `{}`, `{"message":"   "}`, and a 4001-character message. Assert status 400, code `INVALID_REQUEST`, and the corresponding validation message. Do not assert the exact timestamp.
 
-- [ ] **Step 3: Run tests and verify RED**
+- [x] **Step 3: Run tests and verify RED**
 
 Run: `mvn -Dtest=AiChatControllerTests test`
 
 Expected: compilation failure because the controller and error handler do not exist.
 
-- [ ] **Step 4: Implement controller and error DTO**
+- [x] **Step 4: Implement controller and error DTO**
 
 Create a constructor-injected `@RestController` with base path `/api/ai`; its `@PostMapping("/chat")` method accepts `@Valid @RequestBody ChatRequest`, trims the message, and delegates to the service. Create `ErrorResponse` with code, message, and `Instant` timestamp.
 
-- [ ] **Step 5: Implement deterministic validation error mapping**
+- [x] **Step 5: Implement deterministic validation error mapping**
 
 Create `@RestControllerAdvice`. Handle `MethodArgumentNotValidException`, select the first field error after sorting by field then message, and return 400 with `INVALID_REQUEST`. Handle unreadable JSON as 400 with message `请求体格式错误`.
 
-- [ ] **Step 6: Run controller and full tests**
+- [x] **Step 6: Run controller and full tests**
 
 Run: `mvn -Dtest=AiChatControllerTests test`, then `mvn test`. Expected: PASS.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add src/main/java/com/jyong/ai/controller src/main/java/com/jyong/ai/exception src/main/java/com/jyong/ai/model/ErrorResponse.java src/test/java/com/jyong/ai/controller
@@ -203,45 +203,45 @@ git commit -m "feat: expose validated AI chat endpoint"
 - Produces: conditional `OpenAiCompatibleChatService` for `ai.provider=openai-compatible`
 - Produces: `AiServiceException#getCode()` and `getHttpStatus()`
 
-- [ ] **Step 1: Write failing successful-adapter test**
+- [x] **Step 1: Write failing successful-adapter test**
 
 Build `RestTemplate`, bind `MockRestServiceServer`, construct properties with base URL `https://example.test`, key `secret`, and model `demo-model`, then call `chat("hello")`. Expect POST `/v1/chat/completions`, `Authorization: Bearer secret`, JSON containing the model and one `user` message, and respond with `{"choices":[{"message":{"content":"world"}}]}`. Assert content `world`, provider `openai-compatible`, and model `demo-model`.
 
-- [ ] **Step 2: Write failing malformed-response and HTTP-error tests**
+- [x] **Step 2: Write failing malformed-response and HTTP-error tests**
 
 Return `{"choices":[]}` and assert `AiServiceException` code `UPSTREAM_INVALID_RESPONSE`. Return upstream 401 and assert code `UPSTREAM_AUTH_ERROR`. Return upstream 500 and assert code `UPSTREAM_ERROR`.
 
-- [ ] **Step 3: Run adapter tests and verify RED**
+- [x] **Step 3: Run adapter tests and verify RED**
 
 Run: `mvn -Dtest=OpenAiCompatibleChatServiceTests test`
 
 Expected: compilation failure because the adapter and exception do not exist.
 
-- [ ] **Step 4: Implement timeout-configured RestTemplate**
+- [x] **Step 4: Implement timeout-configured RestTemplate**
 
 Create a `@Configuration` bean using `RestTemplateBuilder#setConnectTimeout(Duration.ofMillis(...))` and `setReadTimeout(...)`, taking values from `AiProperties`.
 
-- [ ] **Step 5: Implement the minimal protocol adapter**
+- [x] **Step 5: Implement the minimal protocol adapter**
 
 Create a conditional service for `openai-compatible`. In its constructor reject blank API keys with `IllegalStateException("AI_API_KEY must be configured when ai.provider=openai-compatible")`. Build request DTOs/maps for `model` and a single `{role:user, content:message}` entry, set bearer authentication, and call the normalized base URL plus `/v1/chat/completions`. Parse only `choices[0].message.content` and reject blank/missing content.
 
-- [ ] **Step 6: Map upstream exceptions without leaking details**
+- [x] **Step 6: Map upstream exceptions without leaking details**
 
 Define `AiServiceException(code, publicMessage, HttpStatus, cause)`. Map upstream 401/403 to `UPSTREAM_AUTH_ERROR`/502, resource-access timeout to `UPSTREAM_TIMEOUT`/504, malformed response to `UPSTREAM_INVALID_RESPONSE`/502, and all other upstream errors to `UPSTREAM_ERROR`/502. Extend `GlobalExceptionHandler` to return these public fields.
 
-- [ ] **Step 7: Test conditional provider selection and missing-key startup failure**
+- [x] **Step 7: Test conditional provider selection and missing-key startup failure**
 
 With `ApplicationContextRunner`, verify default properties expose exactly one `AiChatService` of type `MockAiChatService`; verify `ai.provider=openai-compatible` plus a key exposes exactly one `OpenAiCompatibleChatService`; verify the same provider without a key fails startup with the exact configuration message.
 
-- [ ] **Step 8: Add controller exception mapping test**
+- [x] **Step 8: Add controller exception mapping test**
 
 Make the mocked service throw `new AiServiceException("UPSTREAM_TIMEOUT", "AI 服务响应超时", HttpStatus.GATEWAY_TIMEOUT, cause)`. Assert HTTP 504 and the public code/message, with no cause or secret in the JSON.
 
-- [ ] **Step 9: Run focused and complete tests**
+- [x] **Step 9: Run focused and complete tests**
 
 Run: `mvn -Dtest=OpenAiCompatibleChatServiceTests,OpenAiCompatibleConfigurationTests,AiChatControllerTests test`, then `mvn test`. Expected: PASS.
 
-- [ ] **Step 10: Commit**
+- [x] **Step 10: Commit**
 
 ```bash
 git add src/main/java/com/jyong/ai/config src/main/java/com/jyong/ai/exception src/main/java/com/jyong/ai/service/impl/OpenAiCompatibleChatService.java src/test
@@ -259,29 +259,29 @@ git commit -m "feat: add OpenAI-compatible chat provider"
 **Interfaces:**
 - Documents: Java 8+, Maven 3.6+, `mvn spring-boot:run`, `mvn test`, configuration variables, and curl examples.
 
-- [ ] **Step 1: Write README with reproducible commands**
+- [x] **Step 1: Write README with reproducible commands**
 
 Document project purpose, architecture tree, prerequisites, test/start commands, mock curl request/response, environment variables, OpenAI-compatible startup command, error format, and suggested future learning topics. Explicitly warn against committing API keys.
 
-- [ ] **Step 2: Run the complete automated verification**
+- [x] **Step 2: Run the complete automated verification**
 
 Run: `mvn clean test`
 
 Expected: BUILD SUCCESS with all tests passing and no test failures or errors.
 
-- [ ] **Step 3: Run a local mock-provider smoke test**
+- [x] **Step 3: Run a local mock-provider smoke test**
 
 Start with `mvn spring-boot:run`, wait for port 8080, POST `{"message":"你好"}` to `http://localhost:8080/api/ai/chat`, and assert HTTP 200 plus provider `mock`. Stop only the process started for this check.
 
-- [ ] **Step 4: Verify repository hygiene**
+- [x] **Step 4: Verify repository hygiene**
 
 Run `git diff --check`, `git status --short`, and inspect tracked files with `git ls-files`. Confirm no key, `.env`, IDE workspace, build output, or unrelated user file is staged.
 
-- [ ] **Step 5: Record completion evidence**
+- [x] **Step 5: Record completion evidence**
 
 Check completed steps in this plan and append the executed verification commands, test count, result, and any environment limitations under `## Completion Record`.
 
-- [ ] **Step 6: Commit documentation and plan record**
+- [x] **Step 6: Commit documentation and plan record**
 
 ```bash
 git add README.md docs/plans/2026-08-01-spring-boot-ai-foundation.md
@@ -290,4 +290,12 @@ git commit -m "docs: add AI project learning guide"
 
 ## Completion Record
 
-Implementation has not started. Verification evidence will be recorded here as each task completes.
+Completed on 2026-08-01 on branch `codex/init-spring-boot-ai`.
+
+- Added Maven Wrapper 3.9.7 because the development machine had no global `mvn` command.
+- `./mvnw clean test`: BUILD SUCCESS; 19 tests, 0 failures, 0 errors, 0 skipped.
+- Tests ran with the locally available JDK 17; `javap -verbose target/classes/com/jyong/ai/JyongAiApplication.class` reports major version 52 (Java 8 bytecode). A native JDK 8 test run remains recommended in CI.
+- Independent review regressions cover null upstream choices and distinguish real timeouts (504) from other network failures (502).
+- Local smoke test: `POST /api/ai/chat` with `{"message":"你好"}` returned HTTP 200 and `{"content":"Mock AI 收到消息：你好","provider":"mock","model":"mock-model"}`.
+- `git diff --check`: no whitespace errors.
+- No API key, `.env`, IDE workspace, or build output is included in the implementation changes.
