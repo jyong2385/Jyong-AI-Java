@@ -3,6 +3,7 @@ package com.jyong.ai.structured.validation;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jyong.ai.structured.schema.JsonSchemaGenerator;
+import com.jyong.ai.document.model.DocumentSummaryModelResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -68,6 +69,49 @@ class StructuredOutputValidatorTests {
                 StructuredOutputErrorType.SIZE_VIOLATION);
         assertError("{\"name\":\"   \",\"state\":\"READY\",\"tags\":[\"AI\"]}",
                 StructuredOutputErrorType.BEAN_VALIDATION);
+    }
+
+    @Test
+    void acceptsInvalidGeneratedSummaryItemsForLenientBusinessMerge() {
+        JsonNode documentSchema = new JsonSchemaGenerator(mapper)
+                .generate(DocumentSummaryModelResponse.class);
+        String content = "{\"docSummary\":\"全文摘要\",\"sectionSummaries\":[null,{},"
+                + "{\"sectionNodeId\":null,\"summary\":null}]}";
+
+        DocumentSummaryModelResponse result = validator.parseAndValidate(
+                content, DocumentSummaryModelResponse.class, documentSchema);
+
+        assertThat(result.getSectionSummaries()).hasSize(3);
+        assertThat(result.getSectionSummaries().get(0)).isNull();
+        assertThat(result.getSectionSummaries().get(1).getSectionNodeId()).isNull();
+    }
+
+    @Test
+    void validatesDocumentSummaryLengthByUnicodeCodePoint() {
+        JsonNode documentSchema = new JsonSchemaGenerator(mapper)
+                .generate(DocumentSummaryModelResponse.class);
+        String threeHundredEmoji = repeatEmoji(300);
+        String valid = mapper.createObjectNode()
+                .put("docSummary", threeHundredEmoji)
+                .set("sectionSummaries", mapper.createArrayNode())
+                .toString();
+        String invalid = mapper.createObjectNode()
+                .put("docSummary", repeatEmoji(301))
+                .set("sectionSummaries", mapper.createArrayNode())
+                .toString();
+
+        DocumentSummaryModelResponse result = validator.parseAndValidate(
+                valid, DocumentSummaryModelResponse.class, documentSchema);
+        assertThat(result.getDocSummary().codePointCount(0, result.getDocSummary().length())).isEqualTo(300);
+        assertThatThrownBy(() -> validator.parseAndValidate(
+                invalid, DocumentSummaryModelResponse.class, documentSchema))
+                .isInstanceOf(StructuredOutputValidationException.class);
+    }
+
+    private String repeatEmoji(int count) {
+        StringBuilder value = new StringBuilder(count * 2);
+        for (int index = 0; index < count; index++) value.append("😀");
+        return value.toString();
     }
 
     private void assertError(String content, StructuredOutputErrorType expected) {

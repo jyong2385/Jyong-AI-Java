@@ -11,6 +11,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.springframework.stereotype.Component;
 
 import javax.validation.constraints.Size;
+import com.jyong.ai.structured.validation.constraint.CodePointSize;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -92,7 +93,11 @@ public class JsonSchemaGenerator {
             map.set("additionalProperties", schemaFor(type.getContentType(), definitions, registered));
             return map;
         }
-        return beanReference(type, definitions, registered);
+        JsonNode reference = beanReference(type, definitions, registered);
+        if (raw.getAnnotation(JsonSchemaNullable.class) != null) {
+            reference = nullable(reference);
+        }
+        return reference;
     }
 
     private JsonNode beanReference(JavaType type, ObjectNode definitions, Map<Class<?>, String> registered) {
@@ -116,9 +121,14 @@ public class JsonSchemaGenerator {
                 if (!property.couldDeserialize() || property.getPrimaryMember() == null) continue;
                 JsonNode propertySchema = schemaFor(property.getPrimaryType(), definitions, registered);
                 applySize(raw, property, propertySchema);
+                if (hasAnnotation(raw, property, JsonSchemaNullable.class)) {
+                    propertySchema = nullable(propertySchema);
+                }
                 properties.set(property.getName(), propertySchema);
                 // 结构化输出强调字段完整性，因此 Jackson 可反序列化属性默认全部必填。
-                required.add(property.getName());
+                if (!hasAnnotation(raw, property, JsonSchemaOptional.class)) {
+                    required.add(property.getName());
+                }
             }
             if (properties.size() == 0) throw unsupported("类型没有可反序列化的属性: " + raw.getName());
             definition.set("properties", properties);
@@ -133,16 +143,40 @@ public class JsonSchemaGenerator {
         if (!(schema instanceof ObjectNode)) return;
         Size size = property.getPrimaryMember().getAnnotation(Size.class);
         if (size == null) size = fieldAnnotation(beanType, property.getInternalName());
-        if (size == null) return;
+        CodePointSize codePointSize = property.getPrimaryMember().getAnnotation(CodePointSize.class);
+        if (codePointSize == null) codePointSize = fieldAnnotation(beanType, property.getInternalName(), CodePointSize.class);
+        if (size == null && codePointSize == null) return;
         ObjectNode objectSchema = (ObjectNode) schema;
         String kind = objectSchema.path("type").asText();
         if ("string".equals(kind)) {
-            objectSchema.put("minLength", size.min());
-            if (size.max() != Integer.MAX_VALUE) objectSchema.put("maxLength", size.max());
+            int minimum = codePointSize == null ? size.min() : codePointSize.min();
+            int maximum = codePointSize == null ? size.max() : codePointSize.max();
+            objectSchema.put("minLength", minimum);
+            if (maximum != Integer.MAX_VALUE) objectSchema.put("maxLength", maximum);
         } else if ("array".equals(kind)) {
+            if (size == null) return;
             objectSchema.put("minItems", size.min());
             if (size.max() != Integer.MAX_VALUE) objectSchema.put("maxItems", size.max());
         }
+    }
+
+    private <A extends java.lang.annotation.Annotation> boolean hasAnnotation(
+            Class<?> beanType, BeanPropertyDefinition property, Class<A> annotationType) {
+        return property.getPrimaryMember().getAnnotation(annotationType) != null
+                || fieldAnnotation(beanType, property.getInternalName(), annotationType) != null;
+    }
+
+    private <A extends java.lang.annotation.Annotation> A fieldAnnotation(
+            Class<?> beanType, String fieldName, Class<A> annotationType) {
+        Class<?> current = beanType;
+        while (current != null && current != Object.class) {
+            try {
+                return current.getDeclaredField(fieldName).getAnnotation(annotationType);
+            } catch (NoSuchFieldException ignored) {
+                current = current.getSuperclass();
+            }
+        }
+        return null;
     }
 
     private Size fieldAnnotation(Class<?> beanType, String fieldName) {
@@ -186,6 +220,9 @@ public class JsonSchemaGenerator {
     }
 
     private JsonNode sampleValue(JsonNode definition, JsonNode rootSchema, Set<String> references) {
+        if (definition.path("anyOf").isArray() && definition.path("anyOf").size() > 0) {
+            return sampleValue(definition.path("anyOf").get(0), rootSchema, references);
+        }
         if (definition.has("$ref")) {
             String reference = definition.path("$ref").asText();
             if (!references.add(reference)) throw unsupported("递归类型没有可终止的 JSON 结构");
@@ -238,6 +275,15 @@ public class JsonSchemaGenerator {
         ObjectNode schema = objectMapper.createObjectNode();
         schema.put("type", name);
         return schema;
+    }
+
+    private ObjectNode nullable(JsonNode schema) {
+        ObjectNode nullable = objectMapper.createObjectNode();
+        ArrayNode alternatives = objectMapper.createArrayNode();
+        alternatives.add(schema);
+        alternatives.add(type("null"));
+        nullable.set("anyOf", alternatives);
+        return nullable;
     }
 
     private boolean isInteger(Class<?> type) {

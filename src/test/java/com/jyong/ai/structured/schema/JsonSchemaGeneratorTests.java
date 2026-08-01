@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jyong.ai.structured.schema.fixture.SchemaRoot;
 import com.jyong.ai.structured.schema.fixture.CollisionRoot;
+import com.jyong.ai.document.model.DocumentSummaryModelResponse;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import org.junit.jupiter.api.Test;
 
@@ -75,6 +76,22 @@ class JsonSchemaGeneratorTests {
         assertThatThrownBy(() -> generator.generate(NoCreatorResponse.class))
                 .isInstanceOf(JsonSchemaGenerationException.class)
                 .hasMessageContaining("反序列化");
+    }
+
+    @Test
+    void keepsGeneratedSummaryItemFieldsOptionalAndNullable() {
+        JsonNode schema = generator.generate(DocumentSummaryModelResponse.class);
+        JsonNode root = schema.at(schema.path("$ref").asText().substring(1));
+        JsonNode item = root.path("properties").path("sectionSummaries").path("items");
+        JsonNode itemValue = item.path("anyOf").get(0);
+        JsonNode itemDefinition = schema.at(itemValue.path("$ref").asText().substring(1));
+
+        assertThat(item.path("anyOf").get(1).path("type").asText()).isEqualTo("null");
+        assertThat(itemDefinition.path("required")).isEmpty();
+        assertThat(itemDefinition.path("properties").path("sectionNodeId")
+                .path("anyOf").get(1).path("type").asText()).isEqualTo("null");
+        assertThat(itemDefinition.path("properties").path("summary")
+                .path("anyOf").get(1).path("type").asText()).isEqualTo("null");
     }
 
     public static class AnnotatedEnumResponse {

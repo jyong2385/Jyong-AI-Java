@@ -119,14 +119,18 @@ return merger.merge(request, generated.getData());
 - [x] 将期望响应夹具保持为 `docSummary + sectionTree`，验证缺失节点摘要仍为空或保留原值。
 - [x] 更新 README 和项目结构导航，说明模型扁平输出、按 ID 合并、节点可缺失和全文摘要必填。
 - [x] 运行 `./mvnw clean test`，记录测试总数以及失败、错误、跳过数。
-- [ ] 运行 `javap -verbose target/classes/com/jyong/ai/JyongAiApplication.class`，确认 major version 52。
-- [ ] 运行 `git diff --check`，确认没有空白错误。
-- [ ] 确认 `application-local.yml` 仍被忽略且未进入 `target`。
-- [ ] 扫描 Git 跟踪文件、差异和构建产物，确认不存在密钥模式。
-- [ ] 独立代码审查，修复全部 Critical 和 Important 问题后重新验证。
-- [ ] 更新计划复选框和“完成记录”。
-- [ ] 提交：`docs: document partial summary merge`。
+- [x] 运行 `javap -verbose target/classes/com/jyong/ai/JyongAiApplication.class`，确认 major version 52。
+- [x] 运行 `git diff --check`，确认没有空白错误。
+- [x] 确认 `application-local.yml` 仍被忽略且未进入 `target`。
+- [x] 扫描 Git 跟踪文件、差异和构建产物，确认不存在密钥模式。
+- [x] 独立代码审查，修复全部 Critical 和 Important 问题后重新验证。
+- [x] 更新计划复选框和“完成记录”。
+- [x] 提交：`docs: document partial summary merge`。
 
 ## 完成记录
 
-尚未开始实施。完成后记录精确测试结果、Java 字节码版本、安全扫描、代码审查结论和主要提交。
+独立代码审查发现两个 Important 问题：节点坏项会被默认必填 Schema 提前拒绝，以及 `@Size` 会按 UTF-16 单元错误计算 emoji。现已新增通用的可选/可空 Schema 注解，以标准 `anyOf` 表达 JSON `null`；同时新增按 Unicode code point 计数的校验注解，并通过真实 Schema 生成与结构化校验链路覆盖缺字段、空项和 300/301 个 emoji 边界。
+
+最终执行 `./mvnw clean test`：63 个测试，0 失败、0 错误、0 跳过，构建成功。主类字节码 `major version: 52`，符合 Java 8；`git diff --check` 无空白错误；`application-local.yml` 仍由 `.gitignore` 排除且未复制到 `target`；Git 跟踪文件、工作区差异和构建产物的密钥模式扫描均无发现。
+
+独立审查最初无 Critical、2 个 Important；两个 Important 均已修复并完成回归。主要提交：`fecfe62`、`c5b3971`、`a917d36`、`8fa18be`，审查修复随最终提交保存。

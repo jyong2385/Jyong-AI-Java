@@ -48,10 +48,14 @@
 | `model/StructuredChatResponse.java` | 保存泛型数据、供应商、模型和实际尝试次数。 |
 | `schema/JsonSchemaGenerator.java` | 根据 Jackson 可见的 JavaBean 属性生成确定性 JSON Schema，支持递归 DTO。 |
 | `schema/JsonSchemaGenerationException.java` | 表示目标 Java 类型无法生成可靠 Schema。 |
+| `schema/JsonSchemaOptional.java` | 标记允许模型省略的局部容错字段。 |
+| `schema/JsonSchemaNullable.java` | 使用标准 `anyOf` 为类型或字段生成可空 Schema。 |
 | `prompt/StructuredOutputPromptBuilder.java` | 构建首次 JSON 约束提示和安全的纠错重试提示。 |
 | `validation/StructuredOutputValidator.java` | 执行完整 JSON、Schema、严格 Jackson 和 Bean Validation 校验。 |
 | `validation/StructuredOutputErrorType.java` | 可安全用于重试提示的错误分类。 |
 | `validation/StructuredOutputValidationException.java` | 表示单次模型输出校验失败，不保存完整模型原文。 |
+| `validation/constraint/CodePointSize.java` | 按 Unicode code point 限制字符串长度的通用校验注解。 |
+| `validation/constraint/CodePointSizeValidator.java` | 实现 code point 长度校验，避免 emoji 被按两个字符计算。 |
 | `exception/InvalidStructuredOutputRequestException.java` | 表示消息、目标类型、Schema 或配置不合法。 |
 | `exception/StructuredOutputException.java` | 表示有限次数内始终无法获得合格 JSON。 |
 

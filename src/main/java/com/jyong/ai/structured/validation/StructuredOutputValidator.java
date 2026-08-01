@@ -65,6 +65,10 @@ public class StructuredOutputValidator {
     }
 
     private void validateNode(JsonNode value, JsonNode definition, JsonNode rootSchema) {
+        if (definition.path("anyOf").isArray()) {
+            validateAnyOf(value, definition.path("anyOf"), rootSchema);
+            return;
+        }
         if (definition.has("$ref")) {
             String reference = definition.path("$ref").asText();
             JsonNode resolved = reference.startsWith("#/") ? rootSchema.at(reference.substring(1)) : null;
@@ -79,6 +83,18 @@ public class StructuredOutputValidator {
         if ("array".equals(type)) validateArray(value, definition, rootSchema);
         if ("string".equals(type)) validateString(value, definition);
         validateEnum(value, definition);
+    }
+
+    private void validateAnyOf(JsonNode value, JsonNode alternatives, JsonNode rootSchema) {
+        for (JsonNode alternative : alternatives) {
+            try {
+                validateNode(value, alternative, rootSchema);
+                return;
+            } catch (StructuredOutputValidationException ignored) {
+                // 任意一个分支满足即可；全部不满足时统一返回类型错误，避免泄露模型内容。
+            }
+        }
+        throw failure(StructuredOutputErrorType.TYPE_MISMATCH);
     }
 
     private void validateObject(JsonNode value, JsonNode definition, JsonNode rootSchema) {
@@ -140,6 +156,7 @@ public class StructuredOutputValidator {
         if ("integer".equals(type)) return value.isIntegralNumber();
         if ("number".equals(type)) return value.isNumber();
         if ("boolean".equals(type)) return value.isBoolean();
+        if ("null".equals(type)) return value.isNull();
         return false;
     }
 
