@@ -205,7 +205,7 @@ class OpenAiCompatibleChatServiceTests {
         ObjectMapper mapper = new ObjectMapper();
         return new OpenAiCompatibleChatService(client, config, new JsonSchemaGenerator(mapper),
                 new StructuredOutputValidator(mapper, Validation.buildDefaultValidatorFactory().getValidator()),
-                new StructuredOutputPromptBuilder(mapper));
+                new StructuredOutputPromptBuilder(mapper), mapper);
     }
 
     private String completion(String content) {

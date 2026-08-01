@@ -48,14 +48,15 @@ public class OpenAiCompatibleChatService implements AiChatService {
     public OpenAiCompatibleChatService(RestTemplate restTemplate, AiProperties properties,
                                        JsonSchemaGenerator schemaGenerator,
                                        StructuredOutputValidator structuredValidator,
-                                       StructuredOutputPromptBuilder promptBuilder) {
+                                       StructuredOutputPromptBuilder promptBuilder,
+                                       ObjectMapper objectMapper) {
         this.restTemplate = restTemplate;
         this.config = properties.getOpenaiCompatible();
         this.structuredConfig = properties.getStructuredOutput();
         this.schemaGenerator = schemaGenerator;
         this.structuredValidator = structuredValidator;
         this.promptBuilder = promptBuilder;
-        this.objectMapper = new ObjectMapper();
+        this.objectMapper = objectMapper;
         if (!StringUtils.hasText(config.getApiKey())) {
             throw new IllegalStateException("AI_API_KEY must be configured when ai.provider=openai-compatible");
         }
