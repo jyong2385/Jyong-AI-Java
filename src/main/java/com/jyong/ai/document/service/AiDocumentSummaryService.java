@@ -2,14 +2,13 @@ package com.jyong.ai.document.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.jyong.ai.document.exception.DocumentSummaryGenerationException;
 import com.jyong.ai.document.model.DocumentSummaryRequest;
 import com.jyong.ai.document.model.DocumentSummaryResponse;
 import com.jyong.ai.document.prompt.PromptTemplateLoader;
 import com.jyong.ai.document.validation.DocumentSummaryValidator;
-import com.jyong.ai.model.ChatResponse;
 import com.jyong.ai.service.AiChatService;
+import com.jyong.ai.structured.model.StructuredChatResponse;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -30,10 +29,9 @@ public class AiDocumentSummaryService implements DocumentSummaryService {
         validator.validateRequest(request);
         try {
             String inputJson = objectMapper.writeValueAsString(request);
-            ChatResponse aiResponse = aiChatService.chat(promptLoader.renderDocumentSummaryPrompt(inputJson));
-            DocumentSummaryResponse result = objectMapper.readerFor(DocumentSummaryResponse.class)
-                    .with(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
-                    .readValue(aiResponse.getContent());
+            StructuredChatResponse<DocumentSummaryResponse> aiResponse = aiChatService.chat(
+                    promptLoader.renderDocumentSummaryPrompt(inputJson), DocumentSummaryResponse.class);
+            DocumentSummaryResponse result = aiResponse.getData();
             validator.validateResponse(request, result);
             return result;
         } catch (JsonProcessingException exception) {

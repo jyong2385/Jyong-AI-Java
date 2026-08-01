@@ -189,13 +189,13 @@ StructuredChatResponse<DocumentSummaryResponse> structured =
 validator.validateResponse(request, structured.getData());
 ```
 
-- [ ] 更新测试替身，使其按泛型接口返回模型响应序列，并验证摘要服务不再自行调用 ObjectMapper 解析。
-- [ ] 编写失败测试，验证通用 JSON 格式错误由结构化层重试，最终成功后仍执行文档树领域校验。
-- [ ] 编写失败测试，验证重试耗尽映射为 502 和稳定公开错误码，响应中不包含模型原文或内部异常。
-- [ ] 迁移摘要服务，删除重复通用解析逻辑，保留领域树校验。
-- [ ] 更新全局异常映射，不改变已有上游错误协议。
-- [ ] 运行文档摘要聚焦测试和完整测试，确认通过。
-- [ ] 提交：`refactor: use typed output for document summaries`。
+- [x] 更新测试替身，使其按泛型接口返回模型响应序列，并验证摘要服务不再自行调用 ObjectMapper 解析。
+- [x] 编写失败测试，验证通用 JSON 格式错误由结构化层重试，最终成功后仍执行文档树领域校验。
+- [x] 编写失败测试，验证重试耗尽映射为 502 和稳定公开错误码，响应中不包含模型原文或内部异常。
+- [x] 迁移摘要服务，删除重复通用解析逻辑，保留领域树校验。
+- [x] 更新全局异常映射，不改变已有上游错误协议。
+- [x] 运行文档摘要聚焦测试和完整测试，确认通过。
+- [x] 提交：`refactor: use typed output for document summaries`。
 
 ### 任务 6：中文文档、项目导航与最终验证
 

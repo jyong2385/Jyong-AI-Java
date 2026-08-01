@@ -6,6 +6,7 @@ import com.jyong.ai.document.model.DocumentSummaryRequest;
 import com.jyong.ai.document.model.DocumentSummaryResponse;
 import com.jyong.ai.document.service.DocumentSummaryService;
 import com.jyong.ai.document.validation.InvalidDocumentSummaryRequestException;
+import com.jyong.ai.structured.exception.StructuredOutputException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -60,6 +61,18 @@ class DocumentSummaryControllerTests {
                 .andExpect(jsonPath("$.code").value("AI_INVALID_SUMMARY_RESPONSE"))
                 .andExpect(jsonPath("$.message").value("AI 未返回符合约束的文档摘要"))
                 .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("内部模型原文"))));
+    }
+
+    @Test
+    void mapsExhaustedStructuredOutputWithoutLeakingModelContent() throws Exception {
+        given(service.summarize(any())).willThrow(new StructuredOutputException(
+                "内部模型原文 secret-output", 3, null));
+
+        performValid().andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.code").value("AI_INVALID_STRUCTURED_OUTPUT"))
+                .andExpect(jsonPath("$.message").value("AI 未返回符合约束的 JSON"))
+                .andExpect(content().string(org.hamcrest.Matchers.not(
+                        org.hamcrest.Matchers.containsString("secret-output"))));
     }
 
     private org.springframework.test.web.servlet.ResultActions performValid() throws Exception {
