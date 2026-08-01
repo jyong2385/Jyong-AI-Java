@@ -25,3 +25,14 @@ replay_pid*
 
 # Codex isolated worktrees
 .worktrees/
+
+# Maven
+target/
+
+# IDE
+.idea/
+*.iml
+
+# Local configuration and secrets
+.env
+application-local.yml
