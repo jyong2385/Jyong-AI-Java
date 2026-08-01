@@ -56,13 +56,13 @@ public final class StructuredChatResponse<T> {
 }
 ```
 
-- [ ] 编写失败测试，验证默认最大尝试次数为 3、允许范围为 1—5、默认传输格式为 `JSON_OBJECT`，以及 `StructuredChatResponse<T>` 保存类型化数据和实际尝试次数。
-- [ ] 运行 `./mvnw -Dtest=AiPropertiesTests,StructuredOutputModelTests test`，确认因类型或配置不存在而失败。
-- [ ] 实现枚举、泛型响应和稳定异常类型；在公共类型上添加说明职责的中文 Javadoc。
-- [ ] 在 `AiProperties` 新增 `StructuredOutput` 配置组，并使用 Bean Validation 约束 `maxAttempts`。
-- [ ] 在 `application.yml` 增加不包含密钥的默认配置。
-- [ ] 运行聚焦测试和完整测试，确认通过。
-- [ ] 提交：`feat: add structured output models and configuration`。
+- [x] 编写失败测试，验证默认最大尝试次数为 3、允许范围为 1—5、默认传输格式为 `JSON_OBJECT`，以及 `StructuredChatResponse<T>` 保存类型化数据和实际尝试次数。
+- [x] 运行 `./mvnw -Dtest=AiPropertiesTests,StructuredOutputModelTests test`，确认因类型或配置不存在而失败。
+- [x] 实现枚举、泛型响应和稳定异常类型；在公共类型上添加说明职责的中文 Javadoc。
+- [x] 在 `AiProperties` 新增 `StructuredOutput` 配置组，并使用 Bean Validation 约束 `maxAttempts`。
+- [x] 在 `application.yml` 增加不包含密钥的默认配置。
+- [x] 运行聚焦测试和完整测试，确认通过。
+- [x] 提交：`feat: add structured output models and configuration`。
 
 ### 任务 2：可复用 Java 类转 JSON Schema 工具
 
