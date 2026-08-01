@@ -1,0 +1,16 @@
+{
+  "docSummary":"本办法规范研发项目资料的形成、归档、借阅和保密管理，适用于项目全过程技术及管理资料，明确记录完整性、归档职责、借阅审批登记和涉密资料保护要求。",
+  "sectionTree":[
+    {"sectionNodeId":"chapter-1","title":"资料形成与归档","summary":"本章适用于研发项目全过程的技术和管理资料，要求研发人员形成真实完整的记录，并由项目负责人提交、资料管理员分类归档。","children":[
+      {"sectionNodeId":"section-1-1","title":"资料形成","summary":"研发人员应及时形成真实、完整的研发记录。","children":[]},
+      {"sectionNodeId":"section-1-2","title":"归档要求","summary":"项目负责人应在项目结束后提交资料，由资料管理员分类归档。","children":[]}
+    ]},
+    {"sectionNodeId":"chapter-2","title":"资料借阅与保密","summary":"本章规定资料借阅实行申请审批、归还核验登记，并要求涉密资料不得擅自复制、传播或带离指定场所。","children":[
+      {"sectionNodeId":"section-2-1","title":"借阅管理","summary":"借阅人须经项目负责人批准后借阅，归还时由资料管理员核验并登记。","children":[
+        {"sectionNodeId":"section-2-1-1","title":"申请审批","summary":"借阅人应提交申请，经项目负责人批准后方可借阅。","children":[]},
+        {"sectionNodeId":"section-2-1-2","title":"归还登记","summary":"资料归还时由资料管理员核验并登记。","children":[]}
+      ]},
+      {"sectionNodeId":"section-2-2","title":"保密要求","summary":"涉密资料不得擅自复制、传播或带离指定场所。","children":[]}
+    ]}
+  ]
+}

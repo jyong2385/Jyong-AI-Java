@@ -99,6 +99,35 @@ export AI_MODEL=gpt-3.5-turbo
 
 项目不会把 API Key、上游完整响应或内部异常堆栈返回给客户端。
 
+## 文档大纲摘要生成
+
+接口会根据完整大纲树、节点正文切片和已有叶子摘要，通过一次 AI 调用生成全部非叶子节点摘要与全文摘要：
+
+```bash
+curl -X POST http://localhost:8080/api/ai/document-summary \
+  -H 'Content-Type: application/json' \
+  --data-binary @src/test/resources/test-data/document-summary/request.json
+```
+
+服务返回前会严格校验根节点数量、节点 ID、标题、顺序、层级和叶子摘要。模型修改结构、返回非 JSON、生成空摘要或超过长度限制时，接口返回 `502 AI_INVALID_SUMMARY_RESPONSE`，不会暴露模型原文。
+
+相关资源：
+
+- 优化提示词：`src/main/resources/prompts/document-summary/document-summary-prompt.txt`
+- 请求测试数据：`src/test/resources/test-data/document-summary/request.json`
+- 模型响应数据：`src/test/resources/test-data/document-summary/model-response.json`
+- 期望结果数据：`src/test/resources/test-data/document-summary/expected-response.json`
+
+当前版本将整份输入一次性发送给模型，适合能放入模型上下文窗口的文档。超长文档的分层批处理不在本阶段范围内。
+
+本地使用被 Git 忽略的 `application-local.yml` 启动 DeepSeek 等兼容服务：
+
+```bash
+./mvnw spring-boot:run -Dspring-boot.run.profiles=local
+```
+
+请确保本地配置文件位于项目根目录，且不要把密钥写入 `src/main/resources`。
+
 ## 后续学习建议
 
 建议按以下顺序扩展，每次开发前先在 `docs/plans/` 新建计划：

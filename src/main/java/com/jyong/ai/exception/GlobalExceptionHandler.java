@@ -1,6 +1,8 @@
 package com.jyong.ai.exception;
 
 import com.jyong.ai.model.ErrorResponse;
+import com.jyong.ai.document.exception.DocumentSummaryGenerationException;
+import com.jyong.ai.document.validation.InvalidDocumentSummaryRequestException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -34,6 +36,16 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(AiServiceException.class)
     public ResponseEntity<ErrorResponse> handleAiService(AiServiceException exception) {
         return error(exception.getHttpStatus(), exception.getCode(), exception.getMessage());
+    }
+
+    @ExceptionHandler(InvalidDocumentSummaryRequestException.class)
+    public ResponseEntity<ErrorResponse> handleInvalidDocument(InvalidDocumentSummaryRequestException exception) {
+        return error(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", exception.getMessage());
+    }
+
+    @ExceptionHandler(DocumentSummaryGenerationException.class)
+    public ResponseEntity<ErrorResponse> handleInvalidSummary(DocumentSummaryGenerationException exception) {
+        return error(HttpStatus.BAD_GATEWAY, "AI_INVALID_SUMMARY_RESPONSE", "AI 未返回符合约束的文档摘要");
     }
 
     private ResponseEntity<ErrorResponse> error(HttpStatus status, String code, String message) {
