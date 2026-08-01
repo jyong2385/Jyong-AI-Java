@@ -3,7 +3,9 @@
 ## 1. 基本信息
 
 - 日期：`2026-08-01`
-- 分支与受测快照：`ai_dev_20260801_streaming_chat` / 基础提交 `1d122d3` 加 Task 5 文档与夹具工作树
+- 分支：`ai_dev_20260801_streaming_chat`
+- 受测内容提交 / Task 5 提交：`229b6107dbd7bf5924cc682143eed68d79560db5`（`docs: document streaming AI chat`）
+- 记录修复说明：本轮只更正实施计划与本测试报告，不改变上述提交中的受测生产代码、配置、测试或夹具内容。
 - 报告人：`Codex（Task 5 文档与验证）`
 - 结论：`有条件通过`；自动化验证已通过，独立审查由主代理在全部任务汇总后执行。
 
@@ -115,17 +117,59 @@ test "$(git ls-files .codex .superpowers | wc -l | tr -d ' ')" = "0"
 test "$(find target -type f -name 'application-local.yml' -print | wc -l | tr -d ' ')" = "0"
 ```
 
-敏感信息扫描的三个范围必须分开执行；运行前先暂存本任务文件，使新增文件进入 Git 索引及 `main` 到工作树的差异范围：
+敏感信息扫描的三个范围必须分开执行。脚本区分 `rg` 的退出码 0（发现匹配）、1（未发现匹配）和大于 1（执行失败）；工具错误会使脚本失败，不会被静默换算为 0。扫描仍只输出计数或失败范围/状态，不输出匹配内容：
 
 ```bash
+set -eu
+set -o pipefail
 readonly SECRET_PATTERN='(?i)(sk-[a-z0-9_-]{20,}|gh[pousr]_[a-z0-9_]{20,}|github_pat_[a-z0-9_]{20,}|AIza[a-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|(?:api[_-]?key|secret|token|password)\s*[:=]\s*\S{20,})'
-TRACKED_SECRET_MATCH_FILES="$(git ls-files -z | xargs -0 rg -l -I --pcre2 "$SECRET_PATTERN" 2>/dev/null | wc -l | tr -d ' ')"
-if git diff --no-ext-diff --binary main -- . | rg -q --pcre2 "$SECRET_PATTERN"; then BRANCH_DIFF_SECRET_MATCH=1; else BRANCH_DIFF_SECRET_MATCH=0; fi
-TARGET_SECRET_MATCH_FILES="$(rg -l -I --pcre2 "$SECRET_PATTERN" target 2>/dev/null | wc -l | tr -d ' ')"
-printf 'tracked=%s branch_diff=%s target=%s\n' "$TRACKED_SECRET_MATCH_FILES" "$BRANCH_DIFF_SECRET_MATCH" "$TARGET_SECRET_MATCH_FILES"
-test "$TRACKED_SECRET_MATCH_FILES" = "0"
-test "$BRANCH_DIFF_SECRET_MATCH" = "0"
-test "$TARGET_SECRET_MATCH_FILES" = "0"
+SCAN_TMP_DIR="$(mktemp -d)"
+trap 'rm -rf "$SCAN_TMP_DIR"' EXIT
+
+git ls-files -z > "$SCAN_TMP_DIR/tracked-files"
+TRACKED_SECRET_MATCH_FILES=0
+while IFS= read -r -d '' file; do
+  if rg -q -I --pcre2 "$SECRET_PATTERN" -- "$file" 2> "$SCAN_TMP_DIR/rg-error"; then
+    TRACKED_SECRET_MATCH_FILES=$((TRACKED_SECRET_MATCH_FILES + 1))
+  else
+    RG_STATUS=$?
+    if [ "$RG_STATUS" -gt 1 ]; then
+      printf 'SECRET_SCAN_ERROR scope=tracked status=%s\n' "$RG_STATUS" >&2
+      exit "$RG_STATUS"
+    fi
+  fi
+done < "$SCAN_TMP_DIR/tracked-files"
+
+git diff --no-ext-diff --binary main -- . > "$SCAN_TMP_DIR/branch.diff"
+if rg -q -I --pcre2 "$SECRET_PATTERN" -- "$SCAN_TMP_DIR/branch.diff" 2> "$SCAN_TMP_DIR/rg-error"; then
+  BRANCH_DIFF_SECRET_MATCH=1
+else
+  RG_STATUS=$?
+  if [ "$RG_STATUS" -eq 1 ]; then
+    BRANCH_DIFF_SECRET_MATCH=0
+  else
+    printf 'SECRET_SCAN_ERROR scope=branch_diff status=%s\n' "$RG_STATUS" >&2
+    exit "$RG_STATUS"
+  fi
+fi
+
+if rg -l -I --pcre2 "$SECRET_PATTERN" target > "$SCAN_TMP_DIR/target-matches" 2> "$SCAN_TMP_DIR/rg-error"; then
+  TARGET_SECRET_MATCH_FILES="$(wc -l < "$SCAN_TMP_DIR/target-matches" | tr -d ' ')"
+else
+  RG_STATUS=$?
+  if [ "$RG_STATUS" -eq 1 ]; then
+    TARGET_SECRET_MATCH_FILES=0
+  else
+    printf 'SECRET_SCAN_ERROR scope=target status=%s\n' "$RG_STATUS" >&2
+    exit "$RG_STATUS"
+  fi
+fi
+
+printf 'tracked=%s branch_diff=%s target=%s\n' \
+  "$TRACKED_SECRET_MATCH_FILES" "$BRANCH_DIFF_SECRET_MATCH" "$TARGET_SECRET_MATCH_FILES"
+test "$TRACKED_SECRET_MATCH_FILES" -eq 0
+test "$BRANCH_DIFF_SECRET_MATCH" -eq 0
+test "$TARGET_SECRET_MATCH_FILES" -eq 0
 ```
 
 ## 6. 测试统计

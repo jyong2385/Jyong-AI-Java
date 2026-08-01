@@ -26,6 +26,7 @@
 **文件：**
 
 - 创建：`src/main/java/com/jyong/ai/streaming/ChatStreamObserver.java`
+- 创建：`src/main/java/com/jyong/ai/streaming/StreamCancellation.java`
 - 创建：`src/main/java/com/jyong/ai/streaming/model/ChatStreamChunk.java`
 - 创建：`src/main/java/com/jyong/ai/streaming/model/AiStreamError.java`
 - 创建：`src/main/java/com/jyong/ai/streaming/sse/SseEvent.java`
@@ -37,13 +38,15 @@
 
 ```java
 public interface ChatStreamObserver<T> {
+    void onSubscribe(StreamCancellation cancellation);
     void onAttemptStart(int attempt);
     void onDelta(ChatStreamChunk chunk);
     void onComplete(T response);
     void onError(AiStreamError error);
-    boolean isCancelled();
 }
 ```
+
+`onSubscribe` 是调用方必须实现的取消契约：服务在读取上游前交付 `StreamCancellation`，调用方在不再消费流时调用句柄的 `cancel()`；响应 body 已注册后，取消通过关闭资源解除阻塞读取。取消状态由该句柄维护，不属于观察者接口。
 
 - [x] 编写解析器失败测试：LF/CRLF、跨读取块、多 `data:` 行、注释字段、`[DONE]`、提前 EOF 和畸形事件。
 - [x] 运行 `./mvnw -Dtest=OpenAiSseParserTests test`，确认因生产类型不存在而失败。
@@ -124,7 +127,7 @@ Accept: text/event-stream
 
 - [x] 编写 Mock 失败测试，验证 delta 与最终响应一致，结构化流返回空 JavaBean 的既有 Mock 语义。
 - [x] 编写 Web 失败测试，验证与非流式相同的请求校验，以及 `attempt-start -> delta -> complete` SSE 顺序和安全 error 事件。
-- [x] 编写取消/超时/执行器拒绝测试，验证设置取消标记且不泄露异常。
+- [x] 编写取消/超时/执行器拒绝测试，验证取消句柄生效、排队任务移除且不泄露异常。
 - [x] 运行聚焦测试确认失败。
 - [x] 实现有界流式执行器、SSE 事件适配器和流式控制器端点。
 - [x] 实现 Mock 流式方法并运行控制器、Mock 与完整测试。
