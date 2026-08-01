@@ -19,6 +19,7 @@ import org.springframework.web.client.RestTemplate;
 
 import java.util.Collections;
 import java.util.List;
+import java.net.SocketTimeoutException;
 
 @Service
 @ConditionalOnProperty(name = "ai.provider", havingValue = "openai-compatible")
@@ -56,7 +57,10 @@ public class OpenAiCompatibleChatService implements AiChatService {
             }
             throw failure("UPSTREAM_ERROR", "AI 服务调用失败", HttpStatus.BAD_GATEWAY, exception);
         } catch (ResourceAccessException exception) {
-            throw failure("UPSTREAM_TIMEOUT", "AI 服务响应超时", HttpStatus.GATEWAY_TIMEOUT, exception);
+            if (isTimeout(exception)) {
+                throw failure("UPSTREAM_TIMEOUT", "AI 服务响应超时", HttpStatus.GATEWAY_TIMEOUT, exception);
+            }
+            throw failure("UPSTREAM_ERROR", "AI 服务调用失败", HttpStatus.BAD_GATEWAY, exception);
         } catch (RestClientException exception) {
             throw failure("UPSTREAM_ERROR", "AI 服务调用失败", HttpStatus.BAD_GATEWAY, exception);
         }
@@ -67,13 +71,26 @@ public class OpenAiCompatibleChatService implements AiChatService {
     }
 
     private String firstContent(ChatCompletionResponse response) {
-        if (response == null || response.getChoices() == null || response.getChoices().isEmpty()
-                || response.getChoices().get(0).getMessage() == null
-                || !StringUtils.hasText(response.getChoices().get(0).getMessage().getContent())) {
+        Choice firstChoice = response == null || response.getChoices() == null
+                || response.getChoices().isEmpty() ? null : response.getChoices().get(0);
+        if (firstChoice == null || firstChoice.getMessage() == null
+                || !StringUtils.hasText(firstChoice.getMessage().getContent())) {
             throw failure("UPSTREAM_INVALID_RESPONSE", "AI 服务返回了无效响应",
                     HttpStatus.BAD_GATEWAY, null);
         }
-        return response.getChoices().get(0).getMessage().getContent();
+        return firstChoice.getMessage().getContent();
+    }
+
+    private boolean isTimeout(Throwable exception) {
+        Throwable current = exception;
+        while (current != null) {
+            if (current instanceof SocketTimeoutException
+                    || "ConnectTimeoutException".equals(current.getClass().getSimpleName())) {
+                return true;
+            }
+            current = current.getCause();
+        }
+        return false;
     }
 
     private AiServiceException failure(String code, String message, HttpStatus status, Throwable cause) {

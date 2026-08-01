@@ -10,9 +10,17 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestTemplate;
+import org.springframework.web.client.ResourceAccessException;
+
+import java.net.ConnectException;
+import java.net.SocketTimeoutException;
+import java.io.IOException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.mock;
 import static org.springframework.test.web.client.ExpectedCount.once;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.*;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
@@ -60,6 +68,14 @@ class OpenAiCompatibleChatServiceTests {
     }
 
     @Test
+    void rejectsNullFirstChoiceAsInvalidResponse() {
+        server.expect(requestTo("https://example.test/v1/chat/completions"))
+                .andRespond(withSuccess("{\"choices\":[null]}", MediaType.APPLICATION_JSON));
+
+        assertCode("UPSTREAM_INVALID_RESPONSE");
+    }
+
+    @Test
     void mapsAuthenticationFailure() {
         server.expect(requestTo("https://example.test/v1/chat/completions"))
                 .andRespond(withStatus(HttpStatus.UNAUTHORIZED));
@@ -73,6 +89,31 @@ class OpenAiCompatibleChatServiceTests {
                 .andRespond(withStatus(HttpStatus.INTERNAL_SERVER_ERROR));
 
         assertCode("UPSTREAM_ERROR");
+    }
+
+    @Test
+    void distinguishesTimeoutFromOtherNetworkFailure() {
+        assertResourceFailure(new SocketTimeoutException("timed out"),
+                "UPSTREAM_TIMEOUT", HttpStatus.GATEWAY_TIMEOUT);
+        assertResourceFailure(new ConnectException("connection refused"),
+                "UPSTREAM_ERROR", HttpStatus.BAD_GATEWAY);
+    }
+
+    private void assertResourceFailure(IOException cause, String code, HttpStatus status) {
+        RestTemplate failingClient = mock(RestTemplate.class);
+        given(failingClient.postForEntity(anyString(), any(), eq(OpenAiCompatibleChatService.ChatCompletionResponse.class)))
+                .willThrow(new ResourceAccessException("I/O failure", cause));
+        AiProperties properties = new AiProperties();
+        properties.getOpenaiCompatible().setApiKey("secret");
+        OpenAiCompatibleChatService failingService = new OpenAiCompatibleChatService(failingClient, properties);
+
+        assertThatThrownBy(() -> failingService.chat("hello"))
+                .isInstanceOf(AiServiceException.class)
+                .satisfies(error -> {
+                    AiServiceException exception = (AiServiceException) error;
+                    assertThat(exception.getCode()).isEqualTo(code);
+                    assertThat(exception.getHttpStatus()).isEqualTo(status);
+                });
     }
 
     private void assertCode(String code) {

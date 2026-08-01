@@ -293,8 +293,9 @@ git commit -m "docs: add AI project learning guide"
 Completed on 2026-08-01 on branch `codex/init-spring-boot-ai`.
 
 - Added Maven Wrapper 3.9.7 because the development machine had no global `mvn` command.
-- `./mvnw clean test`: BUILD SUCCESS; 17 tests, 0 failures, 0 errors, 0 skipped.
-- `javap -verbose target/classes/com/jyong/ai/JyongAiApplication.class`: major version 52 (Java 8 bytecode).
+- `./mvnw clean test`: BUILD SUCCESS; 19 tests, 0 failures, 0 errors, 0 skipped.
+- Tests ran with the locally available JDK 17; `javap -verbose target/classes/com/jyong/ai/JyongAiApplication.class` reports major version 52 (Java 8 bytecode). A native JDK 8 test run remains recommended in CI.
+- Independent review regressions cover null upstream choices and distinguish real timeouts (504) from other network failures (502).
 - Local smoke test: `POST /api/ai/chat` with `{"message":"你好"}` returned HTTP 200 and `{"content":"Mock AI 收到消息：你好","provider":"mock","model":"mock-model"}`.
 - `git diff --check`: no whitespace errors.
 - No API key, `.env`, IDE workspace, or build output is included in the implementation changes.
