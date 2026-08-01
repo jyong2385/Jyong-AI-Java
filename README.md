@@ -106,7 +106,9 @@ StructuredChatResponse<YourResponse> response =
 YourResponse data = response.getData();
 ```
 
-框架会根据 `YourResponse.class` 生成 JSON Schema，并依次执行完整 JSON 解析、Schema 校验、未知字段拒绝、严格反序列化和 Bean Validation。只有模型内容格式或结构错误才会重试；鉴权、网络、超时和上游 HTTP 错误会立即返回。
+在 `ai.provider=openai-compatible` 模式下，框架会根据 `YourResponse.class` 生成 JSON Schema，并依次执行完整 JSON 解析、Schema 校验、未知字段拒绝、严格反序列化和 Bean Validation。只有模型内容格式或结构错误才会重试；鉴权、网络、超时和上游 HTTP 错误会立即返回。
+
+默认 Mock 模式也接受泛型 JSON 调用，但仅通过反射创建空 DTO，用于接口连通和类型调用演示；它不生成 Schema，不执行校验或重试，也不保证返回业务有效数据。
 
 Schema 工具也可以独立使用：
 
@@ -114,7 +116,7 @@ Schema 工具也可以独立使用：
 JsonNode schema = jsonSchemaGenerator.generate(YourResponse.class);
 ```
 
-系统不会删除 Markdown 围栏、补全括号或丢弃未知字段来“修复”模型输出，以免把错误数据伪装成有效结果。
+在 OpenAI-compatible 模式下，系统不会删除 Markdown 围栏、补全括号或丢弃未知字段来“修复”模型输出，以免把错误数据伪装成有效结果。
 
 ## 错误响应
 
@@ -132,7 +134,7 @@ JsonNode schema = jsonSchemaGenerator.generate(YourResponse.class);
 
 ## 文档大纲摘要生成
 
-接口会根据完整大纲树、节点正文切片和已有叶子摘要生成必填全文摘要，并尽力生成非叶子节点摘要。正常情况下只调用一次；JSON 格式或通用结构错误时会在配置上限内重试：
+在 `ai.provider=openai-compatible` 模式下，接口会根据完整大纲树、节点正文切片和已有叶子摘要生成必填全文摘要，并尽力生成非叶子节点摘要。正常情况下只调用一次；JSON 格式或通用结构错误时会在配置上限内重试：
 
 ```bash
 curl -X POST http://localhost:8080/api/ai/document-summary \
@@ -140,9 +142,11 @@ curl -X POST http://localhost:8080/api/ai/document-summary \
   --data-binary @src/test/resources/test-data/document-summary/request.json
 ```
 
-模型只返回 `docSummary` 和扁平的 `sectionSummaries`。服务端按 `sectionNodeId` 把有效的非叶子摘要合并到原始树副本；节点摘要可以部分缺失或全部缺失，未知 ID、叶子 ID、空摘要和超长摘要会被忽略。原始节点、标题、顺序、层级和叶子摘要不会由模型决定。
+默认 Mock 模式仅反射创建空的模型 DTO；该接口可能返回 `docSummary: null`，不能用于验证文档摘要功能。请切换到 OpenAI-compatible 服务后再验证实际摘要结果。
 
-`docSummary` 必须非空；缺失、空值或结构化输出重试耗尽时返回 `502 AI_INVALID_STRUCTURED_OUTPUT`，不会暴露模型原文。
+真实模型只返回 `docSummary` 和扁平的 `sectionSummaries`。服务端按 `sectionNodeId` 把有效的非叶子摘要合并到原始树副本；节点摘要可以部分缺失或全部缺失，未知 ID、叶子 ID、空摘要和超长摘要会被忽略。原始节点、标题、顺序、层级和叶子摘要不会由模型决定。
+
+在 OpenAI-compatible 模式下，`docSummary` 必须非空；缺失、空值或结构化输出重试耗尽时返回 `502 AI_INVALID_STRUCTURED_OUTPUT`，不会暴露模型原文。
 
 相关资源：
 

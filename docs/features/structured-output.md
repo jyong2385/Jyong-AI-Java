@@ -2,9 +2,9 @@
 
 ## 功能概览
 
-结构化输出让 Java 调用方以目标类型约束模型返回 JSON。框架根据该类型生成 JSON Schema，向 OpenAI 兼容服务发送约束，并在本地严格解析、校验后才返回类型化结果。普通文本调用不受影响。
+在 `ai.provider=openai-compatible` 模式下，结构化输出让 Java 调用方以目标类型约束模型返回 JSON。框架根据该类型生成 JSON Schema，向 OpenAI 兼容服务发送约束，并在本地严格解析、校验后才返回类型化结果。普通文本调用不受影响。
 
-该能力由 `AiChatService` 提供；使用真实服务时需要将 `ai.provider` 配置为 `openai-compatible`。默认的本地 Mock 服务不支持结构化输出。
+该能力由 `AiChatService` 提供。默认的本地 Mock 服务也接受泛型 JSON 调用，但仅反射构造空 JavaBean 并返回，用于接口连通和类型调用演示；它不生成 Schema，不执行 JSON、Bean Validation 或重试，且不保证业务数据有效。
 
 ## 调用方式
 
@@ -22,15 +22,15 @@ StructuredChatResponse<YourResponse> response =
 YourResponse data = response.getData();
 ```
 
-`StructuredChatResponse<T>` 还提供实际使用的 `provider`、`model` 和 `attempts`。目标类型必须是可反序列化的具体类型；消息不能为空，且长度不能超过 4000 个字符。
+`StructuredChatResponse<T>` 还提供实际使用的 `provider`、`model` 和 `attempts`。在 OpenAI-compatible 模式下，目标类型必须是可反序列化的具体类型；消息不能为空，且长度不能超过 4000 个字符。
 
-## 输出约束与校验
+## OpenAI-compatible 模式的输出约束与校验
 
 Schema 依据 Jackson 可见的 JavaBean 属性生成，支持基本标量、枚举、数组或集合、嵌套 JavaBean、字符串键 Map 及递归对象。目标类型中无法安全表达的结构会在发起模型调用前失败。
 
 模型内容必须恰好是一个 JSON 值：不接受 Markdown 代码围栏、解释文字、尾随内容或未知字段。框架依次进行 JSON 解析、Schema 校验、严格 Jackson 反序列化和 Bean Validation（包括 `@Valid` 递归校验）。它不会删除围栏、补全括号、强制类型转换或丢弃字段来修复输出。
 
-## 兼容模式与重试
+## OpenAI-compatible 模式的兼容与重试
 
 `ai.structured-output.response-format` 可选：
 
