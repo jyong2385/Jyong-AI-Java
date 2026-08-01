@@ -1,0 +1,3 @@
+data: CRLF event
+
+data: second CRLF event
