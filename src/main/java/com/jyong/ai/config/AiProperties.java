@@ -44,6 +44,7 @@ public class AiProperties {
         private String model = "gpt-3.5-turbo";
         private int connectTimeoutMs = 5000;
         private int readTimeoutMs = 30000;
+        private int streamReadTimeoutMs = 300000;
 
         public String getBaseUrl() { return baseUrl; }
         public void setBaseUrl(String baseUrl) { this.baseUrl = baseUrl; }
@@ -55,6 +56,10 @@ public class AiProperties {
         public void setConnectTimeoutMs(int connectTimeoutMs) { this.connectTimeoutMs = connectTimeoutMs; }
         public int getReadTimeoutMs() { return readTimeoutMs; }
         public void setReadTimeoutMs(int readTimeoutMs) { this.readTimeoutMs = readTimeoutMs; }
+        public int getStreamReadTimeoutMs() { return streamReadTimeoutMs; }
+        public void setStreamReadTimeoutMs(int streamReadTimeoutMs) {
+            this.streamReadTimeoutMs = streamReadTimeoutMs;
+        }
     }
 
     public static class StructuredOutput {

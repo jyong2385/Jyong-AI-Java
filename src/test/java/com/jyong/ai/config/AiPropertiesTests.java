@@ -23,6 +23,7 @@ class AiPropertiesTests {
             assertThat(properties.getOpenaiCompatible().getModel()).isEqualTo("gpt-3.5-turbo");
             assertThat(properties.getOpenaiCompatible().getConnectTimeoutMs()).isEqualTo(5000);
             assertThat(properties.getOpenaiCompatible().getReadTimeoutMs()).isEqualTo(30000);
+            assertThat(properties.getOpenaiCompatible().getStreamReadTimeoutMs()).isEqualTo(300000);
             assertThat(properties.getStructuredOutput().getMaxAttempts()).isEqualTo(3);
             assertThat(properties.getStructuredOutput().getResponseFormat())
                     .isEqualTo(StructuredResponseFormat.JSON_OBJECT);
@@ -38,6 +39,7 @@ class AiPropertiesTests {
                 "ai.openai-compatible.model=test-model",
                 "ai.openai-compatible.connect-timeout-ms=100",
                 "ai.openai-compatible.read-timeout-ms=200",
+                "ai.openai-compatible.stream-read-timeout-ms=600000",
                 "ai.structured-output.max-attempts=5",
                 "ai.structured-output.response-format=json-schema")
                 .run(context -> {
@@ -48,6 +50,7 @@ class AiPropertiesTests {
                     assertThat(properties.getOpenaiCompatible().getModel()).isEqualTo("test-model");
                     assertThat(properties.getOpenaiCompatible().getConnectTimeoutMs()).isEqualTo(100);
                     assertThat(properties.getOpenaiCompatible().getReadTimeoutMs()).isEqualTo(200);
+                    assertThat(properties.getOpenaiCompatible().getStreamReadTimeoutMs()).isEqualTo(600000);
                     assertThat(properties.getStructuredOutput().getMaxAttempts()).isEqualTo(5);
                     assertThat(properties.getStructuredOutput().getResponseFormat())
                             .isEqualTo(StructuredResponseFormat.JSON_SCHEMA);

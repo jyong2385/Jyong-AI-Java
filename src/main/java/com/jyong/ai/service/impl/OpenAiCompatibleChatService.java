@@ -8,6 +8,11 @@ import com.jyong.ai.config.AiProperties;
 import com.jyong.ai.exception.AiServiceException;
 import com.jyong.ai.model.ChatResponse;
 import com.jyong.ai.service.AiChatService;
+import com.jyong.ai.streaming.ChatStreamObserver;
+import com.jyong.ai.streaming.StreamCancellation;
+import com.jyong.ai.streaming.model.AiStreamError;
+import com.jyong.ai.streaming.model.ChatStreamChunk;
+import com.jyong.ai.streaming.sse.OpenAiSseParser;
 import com.jyong.ai.structured.exception.InvalidStructuredOutputRequestException;
 import com.jyong.ai.structured.exception.StructuredOutputException;
 import com.jyong.ai.structured.model.StructuredChatResponse;
@@ -17,8 +22,10 @@ import com.jyong.ai.structured.schema.JsonSchemaGenerator;
 import com.jyong.ai.structured.validation.StructuredOutputValidationException;
 import com.jyong.ai.structured.validation.StructuredOutputValidator;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -32,25 +39,32 @@ import org.springframework.web.client.RestTemplate;
 import java.util.Collections;
 import java.util.List;
 import java.net.SocketTimeoutException;
+import java.io.IOException;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @Service
 @ConditionalOnProperty(name = "ai.provider", havingValue = "openai-compatible")
 public class OpenAiCompatibleChatService implements AiChatService {
 
     private final RestTemplate restTemplate;
+    private final RestTemplate streamingRestTemplate;
     private final AiProperties.OpenAiCompatible config;
     private final AiProperties.StructuredOutput structuredConfig;
     private final JsonSchemaGenerator schemaGenerator;
     private final StructuredOutputValidator structuredValidator;
     private final StructuredOutputPromptBuilder promptBuilder;
     private final ObjectMapper objectMapper;
+    private final OpenAiSseParser sseParser = new OpenAiSseParser();
 
-    public OpenAiCompatibleChatService(RestTemplate restTemplate, AiProperties properties,
+    public OpenAiCompatibleChatService(@Qualifier("aiRestTemplate") RestTemplate restTemplate,
+                                       @Qualifier("aiStreamingRestTemplate") RestTemplate streamingRestTemplate,
+                                       AiProperties properties,
                                        JsonSchemaGenerator schemaGenerator,
                                        StructuredOutputValidator structuredValidator,
                                        StructuredOutputPromptBuilder promptBuilder,
                                        ObjectMapper objectMapper) {
         this.restTemplate = restTemplate;
+        this.streamingRestTemplate = streamingRestTemplate;
         this.config = properties.getOpenaiCompatible();
         this.structuredConfig = properties.getStructuredOutput();
         this.schemaGenerator = schemaGenerator;
@@ -65,6 +79,75 @@ public class OpenAiCompatibleChatService implements AiChatService {
     @Override
     public ChatResponse chat(String message) {
         return execute(message, null);
+    }
+
+    @Override
+    public void chatStream(String message, ChatStreamObserver<ChatResponse> observer) {
+        StreamCancellation cancellation = new StreamCancellation();
+        AtomicBoolean terminalStarted = new AtomicBoolean(false);
+        try {
+            observer.onSubscribe(cancellation);
+            if (cancellation.isCancelled()) {
+                notifyError(observer, cancellation, terminalStarted, "CANCELLED", "请求已取消");
+                return;
+            }
+            observer.onAttemptStart(1);
+            StringBuilder content = new StringBuilder();
+            Boolean done = streamingRestTemplate.execute(endpoint(), HttpMethod.POST, request -> {
+                request.getHeaders().setContentType(MediaType.APPLICATION_JSON);
+                request.getHeaders().setAccept(Collections.singletonList(MediaType.TEXT_EVENT_STREAM));
+                request.getHeaders().setBearerAuth(config.getApiKey());
+                ChatCompletionRequest payload = new ChatCompletionRequest(config.getModel(),
+                        Collections.singletonList(new Message("user", message)), null, true);
+                objectMapper.writeValue(request.getBody(), payload);
+            }, response -> sseParser.parse(response.getBody(), event ->
+                    consumeTextDelta(event.getData(), content, observer, cancellation), cancellation));
+
+            if (cancellation.isCancelled()) {
+                notifyError(observer, cancellation, terminalStarted, "CANCELLED", "请求已取消");
+                return;
+            }
+            if (!Boolean.TRUE.equals(done) || content.length() == 0) {
+                notifyError(observer, cancellation, terminalStarted,
+                        "UPSTREAM_INVALID_RESPONSE", "AI 服务返回了无效响应");
+                return;
+            }
+            if (terminalStarted.compareAndSet(false, true)) {
+                if (cancellation.isCancelled()) {
+                    notifyReservedError(observer, cancellation, "CANCELLED", "请求已取消");
+                    return;
+                }
+                observer.onComplete(new ChatResponse(content.toString(),
+                        "openai-compatible", config.getModel()));
+            }
+        } catch (AiServiceException exception) {
+            notifyError(observer, cancellation, terminalStarted,
+                    exception.getCode(), exception.getMessage());
+        } catch (HttpStatusCodeException exception) {
+            if (exception.getStatusCode() == HttpStatus.UNAUTHORIZED
+                    || exception.getStatusCode() == HttpStatus.FORBIDDEN) {
+                notifyError(observer, cancellation, terminalStarted,
+                        "UPSTREAM_AUTH_ERROR", "AI 服务鉴权失败");
+            } else {
+                notifyError(observer, cancellation, terminalStarted,
+                        "UPSTREAM_ERROR", "AI 服务调用失败");
+            }
+        } catch (ResourceAccessException exception) {
+            if (isTimeout(exception)) {
+                notifyError(observer, cancellation, terminalStarted,
+                        "UPSTREAM_TIMEOUT", "AI 服务响应超时");
+            } else {
+                notifyError(observer, cancellation, terminalStarted,
+                        "UPSTREAM_ERROR", "AI 服务调用失败");
+            }
+        } catch (RestClientException exception) {
+            notifyError(observer, cancellation, terminalStarted,
+                    "UPSTREAM_ERROR", "AI 服务调用失败");
+        } catch (RuntimeException exception) {
+            // 观察者回调异常通常代表下游已断开；取消上游并只做一次安全通知。
+            notifyError(observer, cancellation, terminalStarted,
+                    "STREAM_DELIVERY_ERROR", "流式响应发送失败");
+        }
     }
 
     @Override
@@ -140,6 +223,57 @@ public class OpenAiCompatibleChatService implements AiChatService {
         return value;
     }
 
+    private void consumeTextDelta(String data, StringBuilder content,
+                                  ChatStreamObserver<ChatResponse> observer,
+                                  StreamCancellation cancellation) {
+        JsonNode root;
+        try {
+            root = objectMapper.readTree(data);
+        } catch (IOException exception) {
+            throw failure("UPSTREAM_INVALID_RESPONSE", "AI 服务返回了无效响应",
+                    HttpStatus.BAD_GATEWAY, exception);
+        }
+        if (root == null || root.isNull()) {
+            throw failure("UPSTREAM_INVALID_RESPONSE", "AI 服务返回了无效响应",
+                    HttpStatus.BAD_GATEWAY, null);
+        }
+        if (root.hasNonNull("error")) {
+            throw failure("UPSTREAM_ERROR", "AI 服务调用失败", HttpStatus.BAD_GATEWAY, null);
+        }
+        JsonNode choices = root.get("choices");
+        JsonNode delta = choices == null || !choices.isArray() || choices.size() == 0
+                ? null : choices.get(0).get("delta");
+        JsonNode deltaContent = delta == null || delta.isNull() ? null : delta.get("content");
+        if (deltaContent == null || !deltaContent.isTextual() || deltaContent.textValue().isEmpty()) {
+            return;
+        }
+        String value = deltaContent.textValue();
+        content.append(value);
+        observer.onDelta(new ChatStreamChunk(value, "openai-compatible", config.getModel(), 1));
+        if (cancellation.isCancelled()) {
+            throw failure("CANCELLED", "请求已取消", HttpStatus.BAD_GATEWAY, null);
+        }
+    }
+
+    private void notifyError(ChatStreamObserver<?> observer, StreamCancellation cancellation,
+                             AtomicBoolean terminalStarted, String code, String message) {
+        cancellation.cancel();
+        if (!terminalStarted.compareAndSet(false, true)) {
+            return;
+        }
+        notifyReservedError(observer, cancellation, code, message);
+    }
+
+    private void notifyReservedError(ChatStreamObserver<?> observer, StreamCancellation cancellation,
+                                     String code, String message) {
+        cancellation.cancel();
+        try {
+            observer.onError(new AiStreamError(code, message));
+        } catch (RuntimeException ignored) {
+            // 下游错误回调也可能失败；取消已经生效，不能再次通知或向上抛出造成双重错误。
+        }
+    }
+
     private String endpoint() {
         return config.getBaseUrl().replaceAll("/+$", "") + "/v1/chat/completions";
     }
@@ -176,11 +310,18 @@ public class OpenAiCompatibleChatService implements AiChatService {
         private final String model;
         private final List<Message> messages;
         private final JsonNode responseFormat;
+        private final Boolean stream;
 
         public ChatCompletionRequest(String model, List<Message> messages, JsonNode responseFormat) {
+            this(model, messages, responseFormat, null);
+        }
+
+        public ChatCompletionRequest(String model, List<Message> messages, JsonNode responseFormat,
+                                     Boolean stream) {
             this.model = model;
             this.messages = messages;
             this.responseFormat = responseFormat;
+            this.stream = stream;
         }
 
         public String getModel() {
@@ -194,6 +335,10 @@ public class OpenAiCompatibleChatService implements AiChatService {
         @JsonProperty("response_format")
         public JsonNode getResponseFormat() {
             return responseFormat;
+        }
+
+        public Boolean getStream() {
+            return stream;
         }
     }
 
