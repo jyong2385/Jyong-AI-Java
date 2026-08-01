@@ -77,11 +77,11 @@
 - [x] 根据模板生成本次中文测试报告，记录上述验证证据和已知限制（见 [测试报告](../testing/2026-08-01-ai-development-governance-test-report.md)）。
 - [x] 根据最终审查修复 README 的 `local` profile 启动说明，并将计划、分支和测试报告规则统一覆盖重要代码、配置、文档与治理任务。
 - [x] 提交受测内容 `406794fb6cd36b0ffd1e32e7c1a5c40d7fed34f8` 后，重新执行完整 Maven、Java 8 字节码、Markdown 链接、基线差异、忽略规则和敏感信息扫描。
-- [ ] 独立审查全部变更，修复 Critical 和 Important 问题后重新验证。
+- [x] 独立审查全部变更，修复 Critical 和 Important 问题后重新验证。
 - [x] 更新全部复选框和完成记录（独立审查项按主代理要求保留待复审）。
 - [x] 提交：`docs: add governance verification report`（治理验证记录提交；独立审查待主代理复审）。
 - [x] 提交：`docs: record final governance verification evidence`（仅更新本计划与测试报告；提交 SHA 由 Git 历史和最终交付记录确定）。
 
 ## 完成记录
 
-受测内容提交为 `406794fb6cd36b0ffd1e32e7c1a5c40d7fed34f8`。已在该提交上重新完成验证：20 个受 Git 管理的项目 Markdown 文件中的 27 个相对链接均有效；JUnit 测试共 63 项通过、失败 0、错误 0、跳过 0；应用入口字节码 major version 为 52；`git diff --check 5896a0d..406794f` 无空白错误；`application-local.yml` 与 `.codex/` 均未被跟踪，且两者受忽略规则保护，`target` 不含本地配置；Git 跟踪文件、工作区差异和构建产物的常见疑似真实密钥扫描均为 0。紧随受测内容提交的证据提交仅更新本计划与[测试报告](../testing/2026-08-01-ai-development-governance-test-report.md)，其 SHA 由 Git 历史和最终交付记录确定。独立审查复选框按要求保持未完成，最终完成结论待主代理复审和处理。
+受测内容提交为 `406794fb6cd36b0ffd1e32e7c1a5c40d7fed34f8`。已在该提交上重新完成验证：20 个受 Git 管理的项目 Markdown 文件中的 27 个相对链接均有效；JUnit 测试共 63 项通过、失败 0、错误 0、跳过 0；应用入口字节码 major version 为 52；`git diff --check 5896a0d..406794f` 无空白错误；`application-local.yml` 与 `.codex/` 均未被跟踪，且两者受忽略规则保护，`target` 不含本地配置；Git 跟踪文件、工作区差异和构建产物的常见疑似真实密钥扫描均为 0。紧随受测内容提交的证据提交 `adf211bf1844c7263392d3706074cd1172f05f70` 仅更新本计划与[测试报告](../testing/2026-08-01-ai-development-governance-test-report.md)。最终独立审查发现的 3 个 Important 和 1 个 Minor 均已修复；复审未发现新的 Critical 或 Important，整条分支可交付。
