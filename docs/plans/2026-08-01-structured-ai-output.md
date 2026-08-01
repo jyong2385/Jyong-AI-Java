@@ -211,7 +211,7 @@ validator.validateResponse(request, structured.getData());
 - `src/main/java` 各业务包和通用结构化输出包的职责；
 - `src/main/resources` 中配置和提示词目录的职责；
 - `src/test/java` 与 `src/test/resources` 的边界；
-- `docs/superpowers/specs`、`docs/plans` 和关键文档的用途；
+- `docs/designs`、`docs/plans` 和关键文档的用途；
 - 文本调用、JSON 调用和文档摘要调用关系；
 - 新增模型供应商、结构化 DTO 或业务校验器时的推荐扩展点。
 

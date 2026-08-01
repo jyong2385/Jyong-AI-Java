@@ -23,9 +23,10 @@ src/main/java/com/jyong/ai/
 └── service/      # 通用接口及 Mock/OpenAI 兼容实现
 ```
 
-详细设计与实施记录分别位于：
+详细设计、功能说明与实施记录分别位于：
 
-- `docs/superpowers/specs/`
+- `docs/designs/`
+- `docs/features/`
 - `docs/plans/`
 
 更完整的目录、关键文件职责和扩展入口请阅读 [`docs/PROJECT_STRUCTURE.md`](docs/PROJECT_STRUCTURE.md)。

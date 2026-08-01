@@ -163,7 +163,7 @@ Service 层检查树语义：
 
 - 提示词目录：`src/main/resources/prompts/document-summary/`。
 - 测试数据目录：`src/test/resources/test-data/document-summary/`。
-- 设计文档：`docs/superpowers/specs/`。
+- 设计文档：`docs/designs/`。
 - 实施计划：`docs/plans/`。
 - README 增加摘要 API、测试数据和本地 DeepSeek profile 的使用说明，但不包含密钥。
 
