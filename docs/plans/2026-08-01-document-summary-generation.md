@@ -138,7 +138,8 @@
 Completed on 2026-08-01 on branch `codex/init-spring-boot-ai`.
 
 - Added the optimized prompt, strict tree/leaf/output validation, single-call summary orchestration, REST API, safe error mapping, and dedicated request/model/expected fixtures.
-- `./mvnw clean test`: BUILD SUCCESS; 35 tests run, 0 failures, 0 errors, 0 skipped.
+- Independent review found and prompted a regression-tested fix for null elements in tree/content arrays; these now produce a stable invalid-request error instead of a null-pointer failure.
+- `./mvnw clean test`: BUILD SUCCESS; 36 tests run, 0 failures, 0 errors, 0 skipped.
 - `javap -verbose target/classes/com/jyong/ai/JyongAiApplication.class`: major version 52 (Java 8 bytecode).
 - `application-local.yml` remains ignored by Git and is not copied into `target`.
 - `git diff --check` and credential-pattern scans of the diff, tracked files, and build output returned no findings.

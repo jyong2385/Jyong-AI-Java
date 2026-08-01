@@ -51,6 +51,18 @@ class DocumentSummaryValidatorTests {
     }
 
     @Test
+    void rejectsNullElementsInsteadOfThrowingNullPointerException() {
+        assertInvalid(request((SectionNode) null), "大纲树不能包含空节点");
+
+        DocumentSummaryRequest nullContent = request(node("leaf", "叶子", "摘要"));
+        nullContent.setSectionNodeContents(Collections.singletonList(null));
+        assertInvalid(nullContent, "正文切片列表不能包含空项");
+
+        DocumentSummaryRequest nullChild = request(node("root", "根", "", (SectionNode) null));
+        assertInvalid(nullChild, "大纲树不能包含空节点");
+    }
+
+    @Test
     void rejectsChangedOutputStructureAndSummaries() {
         DocumentSummaryRequest input = request(node("root", "根", "", node("leaf", "叶", "原摘要")));
         DocumentSummaryResponse changedLeaf = response(node("root", "根", "父摘要", node("leaf", "叶", "已修改")));
