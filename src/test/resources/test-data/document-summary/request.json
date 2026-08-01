@@ -5,8 +5,18 @@
       "title": "资料形成与归档",
       "summary": "",
       "children": [
-        {"sectionNodeId":"section-1-1","title":"资料形成","summary":"研发人员应及时形成真实、完整的研发记录。","children":[]},
-        {"sectionNodeId":"section-1-2","title":"归档要求","summary":"项目负责人应在项目结束后提交资料，由资料管理员分类归档。","children":[]}
+        {
+          "sectionNodeId": "section-1-1",
+          "title": "资料形成",
+          "summary": "研发人员应及时形成真实、完整的研发记录。",
+          "children": []
+        },
+        {
+          "sectionNodeId": "section-1-2",
+          "title": "归档要求",
+          "summary": "项目负责人应在项目结束后提交资料，由资料管理员分类归档。",
+          "children": []
+        }
       ]
     },
     {
@@ -15,18 +25,49 @@
       "summary": "",
       "children": [
         {
-          "sectionNodeId":"section-2-1","title":"借阅管理","summary":"","children":[
-            {"sectionNodeId":"section-2-1-1","title":"申请审批","summary":"借阅人应提交申请，经项目负责人批准后方可借阅。","children":[]},
-            {"sectionNodeId":"section-2-1-2","title":"归还登记","summary":"资料归还时由资料管理员核验并登记。","children":[]}
+          "sectionNodeId": "section-2-1",
+          "title": "借阅管理",
+          "summary": "",
+          "children": [
+            {
+              "sectionNodeId": "section-2-1-1",
+              "title": "申请审批",
+              "summary": "借阅人应提交申请，经项目负责人批准后方可借阅。",
+              "children": []
+            },
+            {
+              "sectionNodeId": "section-2-1-2",
+              "title": "归还登记",
+              "summary": "资料归还时由资料管理员核验并登记。",
+              "children": []
+            }
           ]
         },
-        {"sectionNodeId":"section-2-2","title":"保密要求","summary":"涉密资料不得擅自复制、传播或带离指定场所。","children":[]}
+        {
+          "sectionNodeId": "section-2-2",
+          "title": "保密要求",
+          "summary": "涉密资料不得擅自复制、传播或带离指定场所。",
+          "children": []
+        }
       ]
     }
   ],
   "sectionNodeContents": [
-    {"sectionNodeId":"chapter-1","contents":["本章适用于研发项目全过程形成的技术和管理资料。"]},
-    {"sectionNodeId":"chapter-2","contents":["资料借阅实行审批和登记管理。"]},
-    {"sectionNodeId":"section-2-1","contents":[]}
+    {
+      "sectionNodeId": "chapter-1",
+      "contents": [
+        "本章适用于研发项目全过程形成的技术和管理资料。"
+      ]
+    },
+    {
+      "sectionNodeId": "chapter-2",
+      "contents": [
+        "资料借阅实行审批和登记管理。"
+      ]
+    },
+    {
+      "sectionNodeId": "section-2-1",
+      "contents": []
+    }
   ]
 }

@@ -114,11 +114,11 @@ return merger.merge(request, generated.getData());
 - 修改：`docs/PROJECT_STRUCTURE.md`
 - 修改：`docs/plans/2026-08-01-document-summary-partial-merge.md`
 
-- [ ] 检查当前三份未提交测试 JSON 的差异，保留其中新增的业务数据和层级。
-- [ ] 将模型响应夹具改为 `docSummary + sectionSummaries`，至少有一个非叶子节点故意缺失，以证明部分结果兼容。
-- [ ] 将期望响应夹具保持为 `docSummary + sectionTree`，验证缺失节点摘要仍为空或保留原值。
-- [ ] 更新 README 和项目结构导航，说明模型扁平输出、按 ID 合并、节点可缺失和全文摘要必填。
-- [ ] 运行 `./mvnw clean test`，记录测试总数以及失败、错误、跳过数。
+- [x] 检查当前三份未提交测试 JSON 的差异，保留其中新增的业务数据和层级。
+- [x] 将模型响应夹具改为 `docSummary + sectionSummaries`，至少有一个非叶子节点故意缺失，以证明部分结果兼容。
+- [x] 将期望响应夹具保持为 `docSummary + sectionTree`，验证缺失节点摘要仍为空或保留原值。
+- [x] 更新 README 和项目结构导航，说明模型扁平输出、按 ID 合并、节点可缺失和全文摘要必填。
+- [x] 运行 `./mvnw clean test`，记录测试总数以及失败、错误、跳过数。
 - [ ] 运行 `javap -verbose target/classes/com/jyong/ai/JyongAiApplication.class`，确认 major version 52。
 - [ ] 运行 `git diff --check`，确认没有空白错误。
 - [ ] 确认 `application-local.yml` 仍被忽略且未进入 `target`。

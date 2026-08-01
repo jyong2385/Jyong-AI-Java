@@ -28,16 +28,18 @@ class AiDocumentSummaryServiceTests {
 
     @Test
     void mergesPartialSummaryWithOneTypedAiCall() throws Exception {
-        RecordingAiService ai = new RecordingAiService(generated(item("chapter-1", "第一章新摘要")));
+        RecordingAiService ai = new RecordingAiService(
+                mapper.readValue(resource("model-response.json"), DocumentSummaryModelResponse.class));
         AiDocumentSummaryService service = service(ai);
         DocumentSummaryResponse response = service.summarize(request());
+        DocumentSummaryResponse expected = mapper.readValue(
+                resource("expected-response.json"), DocumentSummaryResponse.class);
         assertThat(ai.structuredCalls).isEqualTo(1);
         assertThat(ai.textCalls).isZero();
         assertThat(ai.responseType).isEqualTo(DocumentSummaryModelResponse.class);
         assertThat(ai.prompt).contains("chapter-1", "sectionNodeContents");
-        assertThat(response.getDocSummary()).isEqualTo("全文摘要");
-        assertThat(response.getSectionTree().get(0).getSummary()).isEqualTo("第一章新摘要");
-        assertThat(response.getSectionTree().get(1).getSummary()).isEmpty();
+        assertThat(mapper.writeValueAsString(response)).isEqualTo(mapper.writeValueAsString(expected));
+        assertThat(response.getSectionTree().get(1).getChildren().get(0).getSummary()).isEmpty();
     }
 
     @Test

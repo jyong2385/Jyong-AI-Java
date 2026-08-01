@@ -100,17 +100,17 @@ ChatResponse response = aiChatService.chat("解释什么是 RAG");
 需要 JSON 时，调用方直接传入目标 Java 类：
 
 ```java
-StructuredChatResponse<DocumentSummaryResponse> response =
-        aiChatService.chat(prompt, DocumentSummaryResponse.class);
-DocumentSummaryResponse data = response.getData();
+StructuredChatResponse<YourResponse> response =
+        aiChatService.chat(prompt, YourResponse.class);
+YourResponse data = response.getData();
 ```
 
-框架会根据 `DocumentSummaryResponse.class` 生成 JSON Schema，并依次执行完整 JSON 解析、Schema 校验、未知字段拒绝、严格反序列化和 Bean Validation。只有模型内容格式或结构错误才会重试；鉴权、网络、超时和上游 HTTP 错误会立即返回。
+框架会根据 `YourResponse.class` 生成 JSON Schema，并依次执行完整 JSON 解析、Schema 校验、未知字段拒绝、严格反序列化和 Bean Validation。只有模型内容格式或结构错误才会重试；鉴权、网络、超时和上游 HTTP 错误会立即返回。
 
 Schema 工具也可以独立使用：
 
 ```java
-JsonNode schema = jsonSchemaGenerator.generate(DocumentSummaryResponse.class);
+JsonNode schema = jsonSchemaGenerator.generate(YourResponse.class);
 ```
 
 系统不会删除 Markdown 围栏、补全括号或丢弃未知字段来“修复”模型输出，以免把错误数据伪装成有效结果。
@@ -131,7 +131,7 @@ JsonNode schema = jsonSchemaGenerator.generate(DocumentSummaryResponse.class);
 
 ## 文档大纲摘要生成
 
-接口会根据完整大纲树、节点正文切片和已有叶子摘要生成全部非叶子节点摘要与全文摘要。正常情况下只调用一次；JSON 格式或通用结构错误时会在配置上限内重试：
+接口会根据完整大纲树、节点正文切片和已有叶子摘要生成必填全文摘要，并尽力生成非叶子节点摘要。正常情况下只调用一次；JSON 格式或通用结构错误时会在配置上限内重试：
 
 ```bash
 curl -X POST http://localhost:8080/api/ai/document-summary \
@@ -139,7 +139,9 @@ curl -X POST http://localhost:8080/api/ai/document-summary \
   --data-binary @src/test/resources/test-data/document-summary/request.json
 ```
 
-服务返回前会严格校验根节点数量、节点 ID、标题、顺序、层级和叶子摘要。结构化输出重试耗尽时返回 `502 AI_INVALID_STRUCTURED_OUTPUT`；模型虽返回合法 JSON 但违反摘要领域规则时返回 `502 AI_INVALID_SUMMARY_RESPONSE`。两种错误都不会暴露模型原文。
+模型只返回 `docSummary` 和扁平的 `sectionSummaries`。服务端按 `sectionNodeId` 把有效的非叶子摘要合并到原始树副本；节点摘要可以部分缺失或全部缺失，未知 ID、叶子 ID、空摘要和超长摘要会被忽略。原始节点、标题、顺序、层级和叶子摘要不会由模型决定。
+
+`docSummary` 必须非空；缺失、空值或结构化输出重试耗尽时返回 `502 AI_INVALID_STRUCTURED_OUTPUT`，不会暴露模型原文。
 
 相关资源：
 

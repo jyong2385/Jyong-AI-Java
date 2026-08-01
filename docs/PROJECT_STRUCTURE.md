@@ -75,13 +75,16 @@
 |---|---|
 | `controller/DocumentSummaryController.java` | 暴露 `POST /api/ai/document-summary`。 |
 | `service/DocumentSummaryService.java` | 文档摘要业务接口。 |
-| `service/AiDocumentSummaryService.java` | 校验输入、渲染提示词、调用泛型 JSON 接口并执行领域校验。 |
+| `service/AiDocumentSummaryService.java` | 校验输入、渲染提示词、调用模型专用泛型 JSON 接口并合并结果。 |
 | `prompt/PromptTemplateLoader.java` | 从 classpath 加载摘要提示词并安全替换唯一占位符。 |
-| `validation/DocumentSummaryValidator.java` | 校验节点唯一性，以及输出树、标题、顺序、叶子摘要和长度不变量。 |
+| `service/DocumentSummaryMerger.java` | 深拷贝原始树，按节点 ID 宽松合并部分非叶子摘要并保护叶子摘要。 |
+| `validation/DocumentSummaryValidator.java` | 校验输入节点唯一性、正文引用和叶子已有摘要。 |
 | `validation/InvalidDocumentSummaryRequestException.java` | 文档摘要语义输入错误。 |
-| `exception/DocumentSummaryGenerationException.java` | 模型输出违反摘要领域规则。 |
+| `exception/DocumentSummaryGenerationException.java` | 摘要请求序列化等业务编排失败。 |
 | `model/DocumentSummaryRequest.java` | 完整大纲树和节点正文切片请求。 |
 | `model/DocumentSummaryResponse.java` | `docSummary` 和最终大纲树响应。 |
+| `model/DocumentSummaryModelResponse.java` | 模型专用扁平协议，要求全文摘要并允许节点摘要列表为空。 |
+| `model/GeneratedSectionSummary.java` | 模型生成的单个节点 ID 和摘要。 |
 | `model/SectionNode.java` | 递归大纲节点。 |
 | `model/SectionNodeContent.java` | 节点自身对应的正文切片集合。 |
 
@@ -92,8 +95,8 @@ DocumentSummaryController
   -> AiDocumentSummaryService
   -> DocumentSummaryValidator.validateRequest
   -> PromptTemplateLoader
-  -> AiChatService.chat(prompt, DocumentSummaryResponse.class)
-  -> DocumentSummaryValidator.validateResponse
+  -> AiChatService.chat(prompt, DocumentSummaryModelResponse.class)
+  -> DocumentSummaryMerger
 ```
 
 ### 2.5 统一异常处理
