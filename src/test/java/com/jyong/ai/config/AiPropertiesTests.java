@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.web.client.RestTemplateBuilder;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.web.client.RestTemplate;
 
 import java.time.Duration;
@@ -31,6 +32,10 @@ class AiPropertiesTests {
             assertThat(properties.getOpenaiCompatible().getConnectTimeoutMs()).isEqualTo(5000);
             assertThat(properties.getOpenaiCompatible().getReadTimeoutMs()).isEqualTo(30000);
             assertThat(properties.getOpenaiCompatible().getStreamReadTimeoutMs()).isEqualTo(300000);
+            assertThat(properties.getStreaming().getSseTimeoutMs()).isZero();
+            assertThat(properties.getStreaming().getCorePoolSize()).isEqualTo(2);
+            assertThat(properties.getStreaming().getMaxPoolSize()).isEqualTo(8);
+            assertThat(properties.getStreaming().getQueueCapacity()).isEqualTo(32);
             assertThat(properties.getStructuredOutput().getMaxAttempts()).isEqualTo(3);
             assertThat(properties.getStructuredOutput().getResponseFormat())
                     .isEqualTo(StructuredResponseFormat.JSON_OBJECT);
@@ -47,6 +52,10 @@ class AiPropertiesTests {
                 "ai.openai-compatible.connect-timeout-ms=100",
                 "ai.openai-compatible.read-timeout-ms=200",
                 "ai.openai-compatible.stream-read-timeout-ms=600000",
+                "ai.streaming.sse-timeout-ms=12345",
+                "ai.streaming.core-pool-size=3",
+                "ai.streaming.max-pool-size=7",
+                "ai.streaming.queue-capacity=11",
                 "ai.structured-output.max-attempts=5",
                 "ai.structured-output.response-format=json-schema")
                 .run(context -> {
@@ -58,6 +67,10 @@ class AiPropertiesTests {
                     assertThat(properties.getOpenaiCompatible().getConnectTimeoutMs()).isEqualTo(100);
                     assertThat(properties.getOpenaiCompatible().getReadTimeoutMs()).isEqualTo(200);
                     assertThat(properties.getOpenaiCompatible().getStreamReadTimeoutMs()).isEqualTo(600000);
+                    assertThat(properties.getStreaming().getSseTimeoutMs()).isEqualTo(12345);
+                    assertThat(properties.getStreaming().getCorePoolSize()).isEqualTo(3);
+                    assertThat(properties.getStreaming().getMaxPoolSize()).isEqualTo(7);
+                    assertThat(properties.getStreaming().getQueueCapacity()).isEqualTo(11);
                     assertThat(properties.getStructuredOutput().getMaxAttempts()).isEqualTo(5);
                     assertThat(properties.getStructuredOutput().getResponseFormat())
                             .isEqualTo(StructuredResponseFormat.JSON_SCHEMA);
@@ -68,6 +81,39 @@ class AiPropertiesTests {
     void rejectsStructuredOutputAttemptsOutsideSafeRange() {
         contextRunner.withPropertyValues("ai.structured-output.max-attempts=6")
                 .run(context -> assertThat(context).hasFailed());
+    }
+
+    @Test
+    void rejectsUnsafeStreamingExecutorAndTimeoutValues() {
+        contextRunner.withPropertyValues("ai.streaming.sse-timeout-ms=-1")
+                .run(context -> assertThat(context).hasFailed());
+        contextRunner.withPropertyValues("ai.streaming.core-pool-size=0")
+                .run(context -> assertThat(context).hasFailed());
+        contextRunner.withPropertyValues(
+                        "ai.streaming.core-pool-size=4",
+                        "ai.streaming.max-pool-size=3")
+                .run(context -> assertThat(context).hasFailed());
+        contextRunner.withPropertyValues("ai.streaming.queue-capacity=-1")
+                .run(context -> assertThat(context).hasFailed());
+    }
+
+    @Test
+    void createsBoundedStreamingExecutorFromConfiguration() {
+        AiProperties properties = new AiProperties();
+        properties.getStreaming().setCorePoolSize(2);
+        properties.getStreaming().setMaxPoolSize(5);
+        properties.getStreaming().setQueueCapacity(7);
+
+        ThreadPoolTaskExecutor executor = new AiStreamingConfig()
+                .aiStreamingTaskExecutor(properties);
+        executor.initialize();
+        try {
+            assertThat(executor.getCorePoolSize()).isEqualTo(2);
+            assertThat(executor.getMaxPoolSize()).isEqualTo(5);
+            assertThat(executor.getThreadPoolExecutor().getQueue().remainingCapacity()).isEqualTo(7);
+        } finally {
+            executor.shutdown();
+        }
     }
 
     @Test

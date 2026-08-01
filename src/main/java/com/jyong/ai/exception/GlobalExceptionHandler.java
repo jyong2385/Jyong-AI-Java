@@ -6,6 +6,7 @@ import com.jyong.ai.document.validation.InvalidDocumentSummaryRequestException;
 import com.jyong.ai.structured.exception.InvalidStructuredOutputRequestException;
 import com.jyong.ai.structured.exception.StructuredOutputException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
@@ -62,6 +63,9 @@ public class GlobalExceptionHandler {
     }
 
     private ResponseEntity<ErrorResponse> error(HttpStatus status, String code, String message) {
-        return ResponseEntity.status(status).body(new ErrorResponse(code, message, Instant.now()));
+        // SSE 请求在流建立前失败时仍需返回既有 JSON 错误体，不能被 Accept:text/event-stream 变成空 400。
+        return ResponseEntity.status(status)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(new ErrorResponse(code, message, Instant.now()));
     }
 }

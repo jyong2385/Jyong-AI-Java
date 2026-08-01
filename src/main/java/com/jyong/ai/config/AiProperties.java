@@ -6,6 +6,7 @@ import org.springframework.validation.annotation.Validated;
 
 import javax.validation.Valid;
 import javax.validation.constraints.Max;
+import javax.validation.constraints.AssertTrue;
 import javax.validation.constraints.Min;
 
 @ConfigurationProperties(prefix = "ai")
@@ -14,6 +15,8 @@ public class AiProperties {
 
     private String provider = "mock";
     private OpenAiCompatible openaiCompatible = new OpenAiCompatible();
+    @Valid
+    private Streaming streaming = new Streaming();
     @Valid
     private StructuredOutput structuredOutput = new StructuredOutput();
 
@@ -36,6 +39,14 @@ public class AiProperties {
     public StructuredOutput getStructuredOutput() { return structuredOutput; }
     public void setStructuredOutput(StructuredOutput structuredOutput) {
         this.structuredOutput = structuredOutput;
+    }
+
+    public Streaming getStreaming() {
+        return streaming;
+    }
+
+    public void setStreaming(Streaming streaming) {
+        this.streaming = streaming;
     }
 
     public static class OpenAiCompatible {
@@ -73,6 +84,31 @@ public class AiProperties {
         public StructuredResponseFormat getResponseFormat() { return responseFormat; }
         public void setResponseFormat(StructuredResponseFormat responseFormat) {
             this.responseFormat = responseFormat;
+        }
+    }
+
+    public static class Streaming {
+        @Min(value = 0, message = "SSE 超时不能小于 0")
+        private long sseTimeoutMs = 0;
+        @Min(value = 1, message = "流式执行器核心线程数最少为 1")
+        private int corePoolSize = 2;
+        @Min(value = 1, message = "流式执行器最大线程数最少为 1")
+        private int maxPoolSize = 8;
+        @Min(value = 0, message = "流式执行器队列容量不能小于 0")
+        private int queueCapacity = 32;
+
+        public long getSseTimeoutMs() { return sseTimeoutMs; }
+        public void setSseTimeoutMs(long sseTimeoutMs) { this.sseTimeoutMs = sseTimeoutMs; }
+        public int getCorePoolSize() { return corePoolSize; }
+        public void setCorePoolSize(int corePoolSize) { this.corePoolSize = corePoolSize; }
+        public int getMaxPoolSize() { return maxPoolSize; }
+        public void setMaxPoolSize(int maxPoolSize) { this.maxPoolSize = maxPoolSize; }
+        public int getQueueCapacity() { return queueCapacity; }
+        public void setQueueCapacity(int queueCapacity) { this.queueCapacity = queueCapacity; }
+
+        @AssertTrue(message = "流式执行器最大线程数不能小于核心线程数")
+        public boolean isThreadPoolRangeValid() {
+            return maxPoolSize >= corePoolSize;
         }
     }
 }
