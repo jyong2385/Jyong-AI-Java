@@ -9,27 +9,36 @@ import com.jyong.ai.streaming.StreamCancellation;
 import com.jyong.ai.streaming.model.AiStreamError;
 import com.jyong.ai.streaming.model.ChatStreamChunk;
 import com.jyong.ai.streaming.web.ChatSseEvent;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.core.task.TaskExecutor;
 import org.springframework.core.task.TaskRejectedException;
 import org.springframework.http.MediaType;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockAsyncContext;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import javax.servlet.AsyncEvent;
 import javax.servlet.AsyncListener;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -38,9 +47,12 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willAnswer;
 import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -57,19 +69,31 @@ class AiChatControllerTests {
     private AiProperties aiProperties;
 
     @MockBean(name = "aiStreamingTaskExecutor")
-    private TaskExecutor streamingExecutor;
+    private ThreadPoolTaskExecutor streamingExecutor;
 
-    private final BlockingQueue<Runnable> pendingTasks = new LinkedBlockingQueue<>();
+    private ThreadPoolExecutor taskQueue;
+    private final AtomicReference<Runnable> submittedWork = new AtomicReference<>();
 
     @BeforeEach
     void configureStreaming() {
         AiProperties.Streaming streaming = new AiProperties.Streaming();
         streaming.setSseTimeoutMs(12345);
         given(aiProperties.getStreaming()).willReturn(streaming);
+        taskQueue = new ThreadPoolExecutor(0, 1, 0L, TimeUnit.MILLISECONDS,
+                new LinkedBlockingQueue<>());
+        given(streamingExecutor.getThreadPoolExecutor()).willReturn(taskQueue);
         willAnswer(invocation -> {
-            pendingTasks.add(invocation.getArgument(0));
-            return null;
-        }).given(streamingExecutor).execute(any(Runnable.class));
+            Runnable work = invocation.getArgument(0);
+            submittedWork.set(work);
+            FutureTask<Void> future = new FutureTask<>(work, null);
+            taskQueue.getQueue().add(future);
+            return future;
+        }).given(streamingExecutor).submit(any(Runnable.class));
+    }
+
+    @AfterEach
+    void closeTaskQueue() {
+        taskQueue.shutdownNow();
     }
 
     @Test
@@ -143,6 +167,7 @@ class AiChatControllerTests {
         runPendingTask();
         MvcResult completed = mockMvc.perform(asyncDispatch(result))
                 .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_EVENT_STREAM))
                 .andReturn();
 
         String body = responseBody(completed);
@@ -203,10 +228,13 @@ class AiChatControllerTests {
     @Test
     void rejectsCapacityWithOneSafeErrorEventAndCompletes() throws Exception {
         willThrow(new TaskRejectedException("secret executor state"))
-                .given(streamingExecutor).execute(any(Runnable.class));
+                .given(streamingExecutor).submit(any(Runnable.class));
 
         MvcResult result = startStream("{\"message\":\"问题\"}");
-        String body = responseBody(mockMvc.perform(asyncDispatch(result)).andReturn());
+        MvcResult completed = mockMvc.perform(asyncDispatch(result))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_EVENT_STREAM))
+                .andReturn();
+        String body = responseBody(completed);
 
         assertThat(body).contains("event:error")
                 .contains("\"code\":\"STREAM_CAPACITY_EXCEEDED\"")
@@ -221,7 +249,104 @@ class AiChatControllerTests {
     }
 
     @Test
-    void sendIOExceptionCancelsAndSuppressesEveryLaterEvent() {
+    void completionWhileTaskIsQueuedCancelsAndRemovesItBeforeServiceInvocation() throws Exception {
+        MvcResult result = startStream("{\"message\":\"问题\"}");
+        Future<?> queued = queuedFuture();
+
+        ((MockAsyncContext) result.getRequest().getAsyncContext()).complete();
+        ((Runnable) queued).run();
+        submittedWork.get().run();
+
+        assertThat(queued.isCancelled()).isTrue();
+        assertThat(taskQueue.getQueue()).isEmpty();
+        verify(aiChatService, never()).chatStream(anyString(), any());
+    }
+
+    @Test
+    void timeoutWhileTaskIsQueuedCancelsAndRemovesItBeforeServiceInvocation() throws Exception {
+        MvcResult result = startStream("{\"message\":\"问题\"}");
+        Future<?> queued = queuedFuture();
+
+        fireTimeout((MockAsyncContext) result.getRequest().getAsyncContext());
+        ((Runnable) queued).run();
+        submittedWork.get().run();
+
+        assertThat(queued.isCancelled()).isTrue();
+        assertThat(taskQueue.getQueue()).isEmpty();
+        verify(aiChatService, never()).chatStream(anyString(), any());
+    }
+
+    @Test
+    void terminalBeforeFutureAssignmentIsCancelledAndRemovedAfterSubmitReturns() throws Exception {
+        AtomicReference<FutureTask<Void>> returnedFuture = new AtomicReference<>();
+        willAnswer(invocation -> {
+            Runnable work = invocation.getArgument(0);
+            FutureTask<Void> future = new FutureTask<>(work, null);
+            returnedFuture.set(future);
+            taskQueue.getQueue().add(future);
+            work.run();
+            return future;
+        }).given(streamingExecutor).submit(any(Runnable.class));
+        willAnswer(invocation -> {
+            @SuppressWarnings("unchecked")
+            ChatStreamObserver<ChatResponse> observer = invocation.getArgument(1);
+            observer.onSubscribe(new StreamCancellation());
+            observer.onComplete(new ChatResponse("完成", "mock", "mock-model"));
+            return null;
+        }).given(aiChatService).chatStream(anyString(), any());
+
+        MvcResult result = startStream("{\"message\":\"问题\"}");
+
+        assertThat(returnedFuture.get()).isCancelled();
+        assertThat(taskQueue.getQueue()).isEmpty();
+        mockMvc.perform(asyncDispatch(result))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_EVENT_STREAM));
+    }
+
+    @Test
+    void independentEmitterCompletionCancelsAnAlreadySubscribedStream() {
+        CallbackSseEmitter emitter = new CallbackSseEmitter();
+        ChatSseEvent observer = new ChatSseEvent(emitter);
+        StreamCancellation cancellation = new StreamCancellation();
+        observer.onSubscribe(cancellation);
+
+        emitter.fireCompletion();
+
+        assertThat(observer.isTerminated()).isTrue();
+        assertThat(cancellation.isCancelled()).isTrue();
+    }
+
+    @Test
+    void lifecycleAndServiceTerminalRacesEmitAtMostOneTerminalAndNoLaterDelta()
+            throws Exception {
+        for (Lifecycle lifecycle : Lifecycle.values()) {
+            for (boolean serviceCompletes : new boolean[]{true, false}) {
+                RecordingSseEmitter emitter = new RecordingSseEmitter();
+                ChatSseEvent observer = new ChatSseEvent(emitter);
+                StreamCancellation cancellation = new StreamCancellation();
+                observer.onSubscribe(cancellation);
+
+                race(() -> emitter.fire(lifecycle), () -> {
+                    if (serviceCompletes) {
+                        observer.onComplete(new ChatResponse("完成", "mock", "mock-model"));
+                    } else {
+                        observer.onError(new AiStreamError("SAFE_ERROR", "安全错误"));
+                    }
+                });
+                int terminalSends = emitter.sendAttempts.get();
+                observer.onDelta(new ChatStreamChunk("late", "mock", "mock-model", 1));
+
+                assertThat(terminalSends).isBetween(0, 1);
+                assertThat(emitter.sendAttempts.get()).isEqualTo(terminalSends);
+                assertThat(emitter.completeCalls.get()).isBetween(0, 1);
+                assertThat(observer.isTerminated()).isTrue();
+                assertThat(cancellation.isCancelled()).isTrue();
+            }
+        }
+    }
+
+    @Test
+    void adapterCatchesEmitterSendIOExceptionThenCompletesCancelsAndSuppressesLaterEvents() {
         FailingSseEmitter emitter = new FailingSseEmitter();
         ChatSseEvent observer = new ChatSseEvent(emitter);
         StreamCancellation cancellation = new StreamCancellation();
@@ -266,9 +391,23 @@ class AiChatControllerTests {
     }
 
     private void runPendingTask() throws Exception {
-        Runnable task = pendingTasks.poll(1, TimeUnit.SECONDS);
+        Runnable task = taskQueue.getQueue().poll(1, TimeUnit.SECONDS);
         assertThat(task).as("流式任务已提交到受控执行器").isNotNull();
         task.run();
+    }
+
+    private Future<?> queuedFuture() throws Exception {
+        Runnable task = taskQueue.getQueue().poll(1, TimeUnit.SECONDS);
+        assertThat(task).as("流式任务已进入实际线程池队列").isNotNull();
+        taskQueue.getQueue().add(task);
+        return (Future<?>) task;
+    }
+
+    private void fireTimeout(MockAsyncContext asyncContext) throws Exception {
+        AsyncEvent event = new AsyncEvent(asyncContext);
+        for (AsyncListener listener : asyncContext.getListeners()) {
+            listener.onTimeout(event);
+        }
     }
 
     private void assertLifecycleCallbackCancels(boolean timeout) throws Exception {
@@ -320,6 +459,28 @@ class AiChatControllerTests {
         return new String(result.getResponse().getContentAsByteArray(), StandardCharsets.UTF_8);
     }
 
+    private void race(Runnable first, Runnable second) throws Exception {
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CyclicBarrier barrier = new CyclicBarrier(2);
+        try {
+            Future<?> firstCall = executor.submit(() -> runAfterBarrier(barrier, first));
+            Future<?> secondCall = executor.submit(() -> runAfterBarrier(barrier, second));
+            firstCall.get(1, TimeUnit.SECONDS);
+            secondCall.get(1, TimeUnit.SECONDS);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    private void runAfterBarrier(CyclicBarrier barrier, Runnable action) {
+        try {
+            barrier.await(1, TimeUnit.SECONDS);
+            action.run();
+        } catch (Exception exception) {
+            throw new AssertionError("并发测试同步失败", exception);
+        }
+    }
+
     private static final class FailingSseEmitter extends SseEmitter {
         private int sendAttempts;
         private int completeCalls;
@@ -333,6 +494,64 @@ class AiChatControllerTests {
         @Override
         public synchronized void complete() {
             completeCalls++;
+            super.complete();
+        }
+    }
+
+    private enum Lifecycle {
+        COMPLETION, TIMEOUT, ERROR
+    }
+
+    private static class CallbackSseEmitter extends SseEmitter {
+        private Runnable completionCallback;
+        private Runnable timeoutCallback;
+        private Consumer<Throwable> errorCallback;
+
+        @Override
+        public synchronized void onCompletion(Runnable callback) {
+            super.onCompletion(callback);
+            completionCallback = callback;
+        }
+
+        @Override
+        public synchronized void onTimeout(Runnable callback) {
+            super.onTimeout(callback);
+            timeoutCallback = callback;
+        }
+
+        @Override
+        public synchronized void onError(Consumer<Throwable> callback) {
+            super.onError(callback);
+            errorCallback = callback;
+        }
+
+        void fireCompletion() {
+            completionCallback.run();
+        }
+
+        void fire(Lifecycle lifecycle) {
+            if (lifecycle == Lifecycle.COMPLETION) {
+                completionCallback.run();
+            } else if (lifecycle == Lifecycle.TIMEOUT) {
+                timeoutCallback.run();
+            } else {
+                errorCallback.accept(new IOException("secret lifecycle detail"));
+            }
+        }
+    }
+
+    private static final class RecordingSseEmitter extends CallbackSseEmitter {
+        private final AtomicInteger sendAttempts = new AtomicInteger();
+        private final AtomicInteger completeCalls = new AtomicInteger();
+
+        @Override
+        public void send(SseEventBuilder builder) {
+            sendAttempts.incrementAndGet();
+        }
+
+        @Override
+        public synchronized void complete() {
+            completeCalls.incrementAndGet();
             super.complete();
         }
     }

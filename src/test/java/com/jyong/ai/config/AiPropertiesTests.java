@@ -4,14 +4,19 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.web.client.RestTemplateBuilder;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.core.task.TaskRejectedException;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.web.client.RestTemplate;
 
 import java.time.Duration;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import com.jyong.ai.structured.model.StructuredResponseFormat;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -112,6 +117,40 @@ class AiPropertiesTests {
             assertThat(executor.getMaxPoolSize()).isEqualTo(5);
             assertThat(executor.getThreadPoolExecutor().getQueue().remainingCapacity()).isEqualTo(7);
         } finally {
+            executor.shutdown();
+        }
+    }
+
+    @Test
+    void shutdownCancelsQueuedStreamingTaskAndRejectsNewSubmission() throws Exception {
+        AiProperties properties = new AiProperties();
+        properties.getStreaming().setCorePoolSize(1);
+        properties.getStreaming().setMaxPoolSize(1);
+        properties.getStreaming().setQueueCapacity(1);
+        ThreadPoolTaskExecutor executor = new AiStreamingConfig()
+                .aiStreamingTaskExecutor(properties);
+        executor.initialize();
+        CountDownLatch running = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        try {
+            executor.submit(() -> {
+                running.countDown();
+                try {
+                    release.await();
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+            assertThat(running.await(1, TimeUnit.SECONDS)).isTrue();
+            Future<?> queued = executor.submit(() -> { });
+
+            executor.shutdown();
+
+            assertThat(queued.isCancelled()).isTrue();
+            assertThatThrownBy(() -> executor.submit(() -> { }))
+                    .isInstanceOf(TaskRejectedException.class);
+        } finally {
+            release.countDown();
             executor.shutdown();
         }
     }

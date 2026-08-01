@@ -19,14 +19,29 @@ import java.util.Objects;
 public final class ChatSseEvent implements ChatStreamObserver<ChatResponse> {
 
     private final SseEmitter emitter;
+    private final Runnable terminationCallback;
     private StreamCancellation cancellation;
     private boolean terminated;
 
     public ChatSseEvent(SseEmitter emitter) {
+        this(emitter, () -> { });
+    }
+
+    /**
+     * @param terminationCallback 首次终止时调用，用于取消并移除尚未执行的 Web 工作任务
+     */
+    public ChatSseEvent(SseEmitter emitter, Runnable terminationCallback) {
         this.emitter = Objects.requireNonNull(emitter, "emitter 不能为空");
+        this.terminationCallback = Objects.requireNonNull(
+                terminationCallback, "terminationCallback 不能为空");
         emitter.onCompletion(this::cancelFromLifecycle);
         emitter.onTimeout(this::cancelFromLifecycle);
         emitter.onError(ignored -> cancelFromLifecycle());
+    }
+
+    /** 供任务启动边界检查，避免已终止的排队任务进入阻塞服务调用。 */
+    public synchronized boolean isTerminated() {
+        return terminated;
     }
 
     @Override
@@ -84,20 +99,32 @@ public final class ChatSseEvent implements ChatStreamObserver<ChatResponse> {
         } catch (IOException | RuntimeException ignored) {
             // 终态发送失败时客户端已不可用，不能再尝试发送第二个 error 事件。
         } finally {
-            cancelCurrent();
+            terminateResources();
             completeQuietly();
         }
     }
 
     private synchronized void cancelFromLifecycle() {
+        if (terminated) {
+            return;
+        }
         terminated = true;
-        cancelCurrent();
+        terminateResources();
     }
 
     private void terminateWithoutAnotherEvent() {
         terminated = true;
-        cancelCurrent();
+        terminateResources();
         completeQuietly();
+    }
+
+    private void terminateResources() {
+        cancelCurrent();
+        try {
+            terminationCallback.run();
+        } catch (RuntimeException ignored) {
+            // 终止通知不能破坏 SSE 单终态和上游取消边界。
+        }
     }
 
     private void cancelCurrent() {
