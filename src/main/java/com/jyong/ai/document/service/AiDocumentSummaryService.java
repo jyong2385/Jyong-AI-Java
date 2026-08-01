@@ -3,6 +3,7 @@ package com.jyong.ai.document.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jyong.ai.document.exception.DocumentSummaryGenerationException;
+import com.jyong.ai.document.model.DocumentSummaryModelResponse;
 import com.jyong.ai.document.model.DocumentSummaryRequest;
 import com.jyong.ai.document.model.DocumentSummaryResponse;
 import com.jyong.ai.document.prompt.PromptTemplateLoader;
@@ -17,11 +18,14 @@ public class AiDocumentSummaryService implements DocumentSummaryService {
     private final PromptTemplateLoader promptLoader;
     private final ObjectMapper objectMapper;
     private final AiChatService aiChatService;
+    private final DocumentSummaryMerger merger;
 
     public AiDocumentSummaryService(DocumentSummaryValidator validator, PromptTemplateLoader promptLoader,
-                                    ObjectMapper objectMapper, AiChatService aiChatService) {
+                                    ObjectMapper objectMapper, AiChatService aiChatService,
+                                    DocumentSummaryMerger merger) {
         this.validator = validator; this.promptLoader = promptLoader;
         this.objectMapper = objectMapper; this.aiChatService = aiChatService;
+        this.merger = merger;
     }
 
     @Override
@@ -29,11 +33,9 @@ public class AiDocumentSummaryService implements DocumentSummaryService {
         validator.validateRequest(request);
         try {
             String inputJson = objectMapper.writeValueAsString(request);
-            StructuredChatResponse<DocumentSummaryResponse> aiResponse = aiChatService.chat(
-                    promptLoader.renderDocumentSummaryPrompt(inputJson), DocumentSummaryResponse.class);
-            DocumentSummaryResponse result = aiResponse.getData();
-            validator.validateResponse(request, result);
-            return result;
+            StructuredChatResponse<DocumentSummaryModelResponse> aiResponse = aiChatService.chat(
+                    promptLoader.renderDocumentSummaryPrompt(inputJson), DocumentSummaryModelResponse.class);
+            return merger.merge(request, aiResponse.getData());
         } catch (JsonProcessingException exception) {
             throw new DocumentSummaryGenerationException("AI 未返回有效的文档摘要结果", exception);
         }

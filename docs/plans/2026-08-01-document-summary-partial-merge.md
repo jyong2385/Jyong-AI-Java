@@ -95,13 +95,13 @@ StructuredChatResponse<DocumentSummaryModelResponse> generated =
 return merger.merge(request, generated.getData());
 ```
 
-- [ ] 修改服务测试替身，使其返回模型专用 DTO，并验证传给泛型接口的类型是 `DocumentSummaryModelResponse.class`。
-- [ ] 编写失败测试，验证部分列表、空列表和未知节点仍正常返回 200。
-- [ ] 编写失败测试，验证 `docSummary` 为空时结构化层异常仍映射为安全 502。
-- [ ] 修改摘要服务构造器，注入 `DocumentSummaryMerger`，删除模型完整树领域校验调用。
-- [ ] 保留请求语义校验、输入 JSON 序列化和提示词加载。
-- [ ] 运行服务、控制器聚焦测试和完整测试，确认通过。
-- [ ] 提交：`refactor: accept partial document summary output`。
+- [x] 修改服务测试替身，使其返回模型专用 DTO，并验证传给泛型接口的类型是 `DocumentSummaryModelResponse.class`。
+- [x] 编写失败测试，验证部分列表、空列表和未知节点仍正常返回 200。
+- [x] 编写失败测试，验证 `docSummary` 为空时结构化层异常仍映射为安全 502。
+- [x] 修改摘要服务构造器，注入 `DocumentSummaryMerger`，删除模型完整树领域校验调用。
+- [x] 保留请求语义校验、输入 JSON 序列化和提示词加载。
+- [x] 运行服务、控制器聚焦测试和完整测试，确认通过。
+- [x] 提交：`refactor: accept partial document summary output`。
 
 ### 任务 4：测试数据、中文文档与最终验证
 

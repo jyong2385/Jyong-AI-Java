@@ -1,7 +1,6 @@
 package com.jyong.ai.document.validation;
 
 import com.jyong.ai.document.model.DocumentSummaryRequest;
-import com.jyong.ai.document.model.DocumentSummaryResponse;
 import com.jyong.ai.document.model.SectionNode;
 import com.jyong.ai.document.model.SectionNodeContent;
 import org.junit.jupiter.api.Test;
@@ -60,30 +59,6 @@ class DocumentSummaryValidatorTests {
 
         DocumentSummaryRequest nullChild = request(node("root", "根", "", (SectionNode) null));
         assertInvalid(nullChild, "大纲树不能包含空节点");
-    }
-
-    @Test
-    void rejectsChangedOutputStructureAndSummaries() {
-        DocumentSummaryRequest input = request(node("root", "根", "", node("leaf", "叶", "原摘要")));
-        DocumentSummaryResponse changedLeaf = response(node("root", "根", "父摘要", node("leaf", "叶", "已修改")));
-        assertThatThrownBy(() -> validator.validateResponse(input, changedLeaf)).isInstanceOf(RuntimeException.class);
-
-        DocumentSummaryResponse changedId = response(node("other", "根", "父摘要", node("leaf", "叶", "原摘要")));
-        assertThatThrownBy(() -> validator.validateResponse(input, changedId)).isInstanceOf(RuntimeException.class);
-    }
-
-    @Test
-    void rejectsOverlongGeneratedSummary() {
-        DocumentSummaryRequest input = request(node("root", "根", "", node("leaf", "叶", "原摘要")));
-        String longText = new String(new char[201]).replace('\0', '字');
-        DocumentSummaryResponse output = response(node("root", "根", longText, node("leaf", "叶", "原摘要")));
-        assertThatThrownBy(() -> validator.validateResponse(input, output)).isInstanceOf(RuntimeException.class);
-    }
-
-    private DocumentSummaryResponse response(SectionNode... nodes) {
-        DocumentSummaryResponse response = new DocumentSummaryResponse();
-        response.setDocSummary("文档摘要"); response.setSectionTree(Arrays.asList(nodes));
-        return response;
     }
 
     private void assertInvalid(DocumentSummaryRequest request, String message) {
