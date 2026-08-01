@@ -221,21 +221,23 @@ public class OpenAiCompatibleChatService implements AiChatService {
                             "UPSTREAM_INVALID_RESPONSE", "AI 服务返回了无效响应");
                     return;
                 }
+                T data;
                 try {
-                    T data = structuredValidator.parseAndValidate(content.toString(), responseType, schema);
-                    if (terminalStarted.compareAndSet(false, true)) {
-                        if (cancellation.isCancelled()) {
-                            notifyReservedError(observer, cancellation, "CANCELLED", "请求已取消");
-                            return;
-                        }
-                        observer.onComplete(new StructuredChatResponse<>(data,
-                                "openai-compatible", config.getModel(), attempt));
-                    }
-                    return;
+                    data = structuredValidator.parseAndValidate(content.toString(), responseType, schema);
                 } catch (StructuredOutputValidationException exception) {
                     // 只有当前尝试的完整模型内容校验失败才重试；传输和取消错误立即终止。
                     lastFailure = exception;
+                    continue;
                 }
+                if (terminalStarted.compareAndSet(false, true)) {
+                    if (cancellation.isCancelled()) {
+                        notifyReservedError(observer, cancellation, "CANCELLED", "请求已取消");
+                        return;
+                    }
+                    observer.onComplete(new StructuredChatResponse<>(data,
+                            "openai-compatible", config.getModel(), attempt));
+                }
+                return;
             }
             notifyError(observer, cancellation, terminalStarted,
                     "AI_INVALID_STRUCTURED_OUTPUT", "AI 未返回符合约束的 JSON");

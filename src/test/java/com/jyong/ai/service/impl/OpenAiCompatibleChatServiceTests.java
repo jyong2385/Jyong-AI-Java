@@ -13,6 +13,8 @@ import com.jyong.ai.structured.model.StructuredChatResponse;
 import com.jyong.ai.structured.model.StructuredResponseFormat;
 import com.jyong.ai.structured.prompt.StructuredOutputPromptBuilder;
 import com.jyong.ai.structured.schema.JsonSchemaGenerator;
+import com.jyong.ai.structured.validation.StructuredOutputErrorType;
+import com.jyong.ai.structured.validation.StructuredOutputValidationException;
 import com.jyong.ai.structured.validation.StructuredOutputValidator;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -795,6 +797,93 @@ class OpenAiCompatibleChatServiceTests {
     }
 
     @Test
+    void structuredStreamResourceAccessFailureTerminatesSafelyWithoutRetry() {
+        AtomicInteger requests = new AtomicInteger();
+        RestTemplate failingClient = new RestTemplate((uri, method) -> {
+            requests.incrementAndGet();
+            throw new ConnectException("private structured connection detail");
+        });
+        OpenAiCompatibleChatService streamingService = createService(
+                restTemplate, failingClient, properties);
+        StructuredRecordingObserver<Result> observer = new StructuredRecordingObserver<>();
+
+        streamingService.chatStream("生成结果", Result.class, observer);
+
+        assertStructuredSingleError(observer, "UPSTREAM_ERROR", "AI 服务调用失败");
+        assertThat(observer.attempts).containsExactly(1);
+        assertThat(requests).hasValue(1);
+    }
+
+    @Test
+    void structuredStreamBodyReadFailureTerminatesSafelyWithoutRetry() {
+        ReadFailureInputStream input = new ReadFailureInputStream(
+                new IOException("private structured body detail"));
+        TrackingResponse response = TrackingResponse.sse(input);
+        SequencedTrackingExchange exchange = new SequencedTrackingExchange(response);
+        OpenAiCompatibleChatService streamingService = createService(
+                restTemplate, new RestTemplate(exchange), properties);
+        StructuredRecordingObserver<Result> observer = new StructuredRecordingObserver<>();
+
+        streamingService.chatStream("生成结果", Result.class, observer);
+
+        assertStructuredSingleError(observer, "UPSTREAM_ERROR", "AI 服务调用失败");
+        assertThat(observer.attempts).containsExactly(1);
+        assertThat(exchange.requests).hasSize(1);
+        assertThat(response.closed).isTrue();
+        assertThat(input.closed.get()).isTrue();
+    }
+
+    @Test
+    void structuredStreamEarlyEofTerminatesSafelyWithoutRetry() {
+        TrackingResponse response = TrackingResponse.sse(
+                "data: {\"choices\":[{\"delta\":{\"content\":\"{\\\"value\\\":\"}}]}\n\n");
+        SequencedTrackingExchange exchange = new SequencedTrackingExchange(response);
+        OpenAiCompatibleChatService streamingService = createService(
+                restTemplate, new RestTemplate(exchange), properties);
+        StructuredRecordingObserver<Result> observer = new StructuredRecordingObserver<>();
+
+        streamingService.chatStream("生成结果", Result.class, observer);
+
+        assertStructuredSingleError(observer,
+                "UPSTREAM_INVALID_RESPONSE", "AI 服务返回了无效响应");
+        assertThat(observer.attempts).containsExactly(1);
+        assertThat(exchange.requests).hasSize(1);
+        assertThat(response.closed).isTrue();
+        assertThat(response.body.closed).isTrue();
+    }
+
+    @Test
+    void structuredStreamUsesJsonSchemaAndPromptOnlyWireFormats() throws Exception {
+        TrackingResponse jsonSchemaResponse = structuredSse("{\"value\":\"schema\"}");
+        TrackingResponse promptOnlyResponse = structuredSse("{\"value\":\"prompt\"}");
+        SequencedTrackingExchange exchange = new SequencedTrackingExchange(
+                jsonSchemaResponse, promptOnlyResponse);
+        OpenAiCompatibleChatService streamingService = createService(
+                restTemplate, new RestTemplate(exchange), properties);
+
+        properties.getStructuredOutput().setResponseFormat(StructuredResponseFormat.JSON_SCHEMA);
+        StructuredRecordingObserver<Result> schemaObserver = new StructuredRecordingObserver<>();
+        streamingService.chatStream("生成", Result.class, schemaObserver);
+
+        properties.getStructuredOutput().setResponseFormat(StructuredResponseFormat.PROMPT_ONLY);
+        StructuredRecordingObserver<Result> promptObserver = new StructuredRecordingObserver<>();
+        streamingService.chatStream("生成", Result.class, promptObserver);
+
+        JsonNode schemaRequest = requestJson(exchange.requests.get(0));
+        JsonNode responseFormat = schemaRequest.path("response_format");
+        assertThat(responseFormat.path("type").asText()).isEqualTo("json_schema");
+        assertThat(responseFormat.path("json_schema").path("strict").asBoolean()).isTrue();
+        assertThat(responseFormat.path("json_schema").path("schema").path("$schema").asText())
+                .isEqualTo("https://json-schema.org/draft/2020-12/schema");
+        assertThat(responseFormat.path("json_schema").path("schema").path("$defs")
+                .path(Result.class.getName()).path("properties").path("value").path("type").asText())
+                .isEqualTo("string");
+        assertThat(requestJson(exchange.requests.get(1)).has("response_format")).isFalse();
+        assertThat(schemaObserver.completed.getData().getValue()).isEqualTo("schema");
+        assertThat(promptObserver.completed.getData().getValue()).isEqualTo("prompt");
+    }
+
+    @Test
     void structuredCancellationBeforeSubscribeAttemptAndDeltaNeverRetriesOrCompletes() {
         assertStructuredCancellationAt(0, 0);
         assertStructuredCancellationAt(1, 0);
@@ -851,6 +940,30 @@ class OpenAiCompatibleChatServiceTests {
         assertThat(errors).hasValue(1);
     }
 
+    @Test
+    void structuredValidationExceptionFromCompleteCallbackDoesNotRetryOrEmitAnotherTerminalEvent() {
+        TrackingResponse response = structuredSse("{\"value\":\"ok\"}");
+        SequencedTrackingExchange exchange = new SequencedTrackingExchange(response);
+        OpenAiCompatibleChatService streamingService = createService(
+                restTemplate, new RestTemplate(exchange), properties);
+        AtomicInteger completeCalls = new AtomicInteger();
+        StructuredRecordingObserver<Result> observer = new StructuredRecordingObserver<Result>() {
+            @Override
+            public void onComplete(StructuredChatResponse<Result> completed) {
+                completeCalls.incrementAndGet();
+                throw new StructuredOutputValidationException(StructuredOutputErrorType.INVALID_JSON);
+            }
+        };
+
+        assertThatCode(() -> streamingService.chatStream("生成结果", Result.class, observer))
+                .doesNotThrowAnyException();
+
+        assertThat(observer.attempts).containsExactly(1);
+        assertThat(exchange.requests).hasSize(1);
+        assertThat(completeCalls).hasValue(1);
+        assertThat(observer.errors).isEmpty();
+    }
+
     private void assertStructuredCancellationAt(int stage, int expectedRequests) {
         TrackingResponse response = structuredSse("{\"value\":\"ok\"}");
         SequencedTrackingExchange exchange = new SequencedTrackingExchange(response);
@@ -881,6 +994,14 @@ class OpenAiCompatibleChatServiceTests {
         assertThat(observer.completed).isNull();
         assertThat(observer.errors).extracting(AiStreamError::getCode).containsExactly("CANCELLED");
         assertThat(exchange.requests).hasSize(expectedRequests);
+    }
+
+    private void assertStructuredSingleError(StructuredRecordingObserver<?> observer,
+                                             String code, String message) {
+        assertThat(observer.completed).isNull();
+        assertThat(observer.errors).hasSize(1);
+        assertThat(observer.errors.get(0).getCode()).isEqualTo(code);
+        assertThat(observer.errors.get(0).getMessage()).isEqualTo(message);
     }
 
     private void assertStructuredCallbackFailure(int stage, String expectedCode, int expectedErrorCalls) {
