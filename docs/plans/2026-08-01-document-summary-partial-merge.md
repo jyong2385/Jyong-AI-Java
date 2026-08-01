@@ -41,15 +41,15 @@ public DocumentSummaryResponse merge(
         DocumentSummaryModelResponse modelResponse);
 ```
 
-- [ ] 编写失败测试，验证完整摘要和部分摘要按 ID 合并，同时原始请求对象不被修改。
-- [ ] 编写失败测试，验证空列表正常返回，未生成节点保留原值或空值。
-- [ ] 编写失败测试，验证未知 ID、叶子 ID、空 ID、空摘要和超长摘要被忽略。
-- [ ] 编写失败测试，验证重复 ID 使用最后一个合法摘要，且后续无效值不会覆盖前一个合法值。
-- [ ] 运行 `./mvnw -Dtest=DocumentSummaryMergerTests test`，确认因 DTO 和合并器不存在而失败。
-- [ ] 实现 DTO：`docSummary` 使用 `@NotBlank` 和 `@Size(max=300)`；`sectionSummaries` 使用 `@NotNull`，列表项本身不加导致整体失败的内容约束。
-- [ ] 实现深拷贝和宽松合并器，在“叶子保护、未知 ID、非法摘要和重复 ID”分支添加中文注释。
-- [ ] 运行聚焦测试和完整测试，确认通过。
-- [ ] 提交：`feat: merge partial document summaries`。
+- [x] 编写失败测试，验证完整摘要和部分摘要按 ID 合并，同时原始请求对象不被修改。
+- [x] 编写失败测试，验证空列表正常返回，未生成节点保留原值或空值。
+- [x] 编写失败测试，验证未知 ID、叶子 ID、空 ID、空摘要和超长摘要被忽略。
+- [x] 编写失败测试，验证重复 ID 使用最后一个合法摘要，且后续无效值不会覆盖前一个合法值。
+- [x] 运行 `./mvnw -Dtest=DocumentSummaryMergerTests test`，确认因 DTO 和合并器不存在而失败。
+- [x] 实现 DTO：`docSummary` 使用 `@NotBlank` 和 `@Size(max=300)`；`sectionSummaries` 使用 `@NotNull`，列表项本身不加导致整体失败的内容约束。
+- [x] 实现深拷贝和宽松合并器，在“叶子保护、未知 ID、非法摘要和重复 ID”分支添加中文注释。
+- [x] 运行聚焦测试和完整测试，确认通过。
+- [x] 提交：`feat: merge partial document summaries`。
 
 ### 任务 2：提示词改为扁平部分摘要协议
 
