@@ -160,17 +160,17 @@ for attempt = 1..maxAttempts:
 全部失败则抛 StructuredOutputException
 ```
 
-- [ ] 编写失败测试，验证文本调用请求体不含 `response_format`，并且不会进入结构校验或格式重试。
-- [ ] 编写失败测试，验证三种配置分别生成 `json_schema`、`json_object` 或无 `response_format` 的请求体。
-- [ ] 编写失败测试，验证第一次成功、失败后成功、连续三次失败、每次使用同一 Schema、重试提示包含安全错误分类且不含堆栈。
-- [ ] 编写失败测试，验证 401/403、其他 HTTP 错误、超时和连接错误不进入 JSON 格式重试。
-- [ ] 运行聚焦测试，确认因泛型接口和编排逻辑缺失而失败。
-- [ ] 实现 `StructuredOutputPromptBuilder`，将首次约束和重试约束集中管理。
-- [ ] 扩展 OpenAI-compatible 请求模型的 `response_format`；在供应商兼容分支处添加中文注释。
-- [ ] 实现泛型调用和最大 1—5 次格式重试；Schema 只生成一次，上游错误立即退出。
-- [ ] 为 Mock 实现提供确定且不访问网络的结构化行为，避免默认开发环境因新增接口无法启动。
-- [ ] 运行聚焦测试和完整测试，确认通过。
-- [ ] 提交：`feat: add retried structured AI calls`。
+- [x] 编写失败测试，验证文本调用请求体不含 `response_format`，并且不会进入结构校验或格式重试。
+- [x] 编写失败测试，验证三种配置分别生成 `json_schema`、`json_object` 或无 `response_format` 的请求体。
+- [x] 编写失败测试，验证第一次成功、失败后成功、连续三次失败、每次使用同一 Schema、重试提示包含安全错误分类且不含堆栈。
+- [x] 编写失败测试，验证 401/403、其他 HTTP 错误、超时和连接错误不进入 JSON 格式重试。
+- [x] 运行聚焦测试，确认因泛型接口和编排逻辑缺失而失败。
+- [x] 实现 `StructuredOutputPromptBuilder`，将首次约束和重试约束集中管理。
+- [x] 扩展 OpenAI-compatible 请求模型的 `response_format`；在供应商兼容分支处添加中文注释。
+- [x] 实现泛型调用和最大 1—5 次格式重试；Schema 只生成一次，上游错误立即退出。
+- [x] 为 Mock 实现提供确定且不访问网络的结构化行为，避免默认开发环境因新增接口无法启动。
+- [x] 运行聚焦测试和完整测试，确认通过。
+- [x] 提交：`feat: add retried structured AI calls`。
 
 ### 任务 5：文档摘要迁移与安全错误映射
 

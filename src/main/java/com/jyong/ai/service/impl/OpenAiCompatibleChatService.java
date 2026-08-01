@@ -1,9 +1,21 @@
 package com.jyong.ai.service.impl;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jyong.ai.config.AiProperties;
 import com.jyong.ai.exception.AiServiceException;
 import com.jyong.ai.model.ChatResponse;
 import com.jyong.ai.service.AiChatService;
+import com.jyong.ai.structured.exception.InvalidStructuredOutputRequestException;
+import com.jyong.ai.structured.exception.StructuredOutputException;
+import com.jyong.ai.structured.model.StructuredChatResponse;
+import com.jyong.ai.structured.model.StructuredResponseFormat;
+import com.jyong.ai.structured.prompt.StructuredOutputPromptBuilder;
+import com.jyong.ai.structured.schema.JsonSchemaGenerator;
+import com.jyong.ai.structured.validation.StructuredOutputValidationException;
+import com.jyong.ai.structured.validation.StructuredOutputValidator;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -27,10 +39,23 @@ public class OpenAiCompatibleChatService implements AiChatService {
 
     private final RestTemplate restTemplate;
     private final AiProperties.OpenAiCompatible config;
+    private final AiProperties.StructuredOutput structuredConfig;
+    private final JsonSchemaGenerator schemaGenerator;
+    private final StructuredOutputValidator structuredValidator;
+    private final StructuredOutputPromptBuilder promptBuilder;
+    private final ObjectMapper objectMapper;
 
-    public OpenAiCompatibleChatService(RestTemplate restTemplate, AiProperties properties) {
+    public OpenAiCompatibleChatService(RestTemplate restTemplate, AiProperties properties,
+                                       JsonSchemaGenerator schemaGenerator,
+                                       StructuredOutputValidator structuredValidator,
+                                       StructuredOutputPromptBuilder promptBuilder) {
         this.restTemplate = restTemplate;
         this.config = properties.getOpenaiCompatible();
+        this.structuredConfig = properties.getStructuredOutput();
+        this.schemaGenerator = schemaGenerator;
+        this.structuredValidator = structuredValidator;
+        this.promptBuilder = promptBuilder;
+        this.objectMapper = new ObjectMapper();
         if (!StringUtils.hasText(config.getApiKey())) {
             throw new IllegalStateException("AI_API_KEY must be configured when ai.provider=openai-compatible");
         }
@@ -38,11 +63,39 @@ public class OpenAiCompatibleChatService implements AiChatService {
 
     @Override
     public ChatResponse chat(String message) {
+        return execute(message, null);
+    }
+
+    @Override
+    public <T> StructuredChatResponse<T> chat(String message, Class<T> responseType) {
+        if (!StringUtils.hasText(message)) {
+            throw new InvalidStructuredOutputRequestException("message 不能为空");
+        }
+        JsonNode schema = schemaGenerator.generate(responseType);
+        StructuredOutputValidationException lastFailure = null;
+        int maxAttempts = structuredConfig.getMaxAttempts();
+        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+            String prompt = attempt == 1
+                    ? promptBuilder.initial(message, schema)
+                    : promptBuilder.retry(message, schema, lastFailure.getErrorType().name());
+            ChatResponse response = execute(prompt, responseFormat(responseType, schema));
+            try {
+                T data = structuredValidator.parseAndValidate(response.getContent(), responseType, schema);
+                return new StructuredChatResponse<>(data, response.getProvider(), response.getModel(), attempt);
+            } catch (StructuredOutputValidationException exception) {
+                // 只捕获模型内容格式错误；HTTP、鉴权和网络异常由 execute 直接向上抛出，不参与重试。
+                lastFailure = exception;
+            }
+        }
+        throw new StructuredOutputException("大模型未返回符合约束的 JSON", maxAttempts, lastFailure);
+    }
+
+    private ChatResponse execute(String message, JsonNode responseFormat) {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
         headers.setBearerAuth(config.getApiKey());
         ChatCompletionRequest request = new ChatCompletionRequest(
-                config.getModel(), Collections.singletonList(new Message("user", message)));
+                config.getModel(), Collections.singletonList(new Message("user", message)), responseFormat);
         try {
             ResponseEntity<ChatCompletionResponse> response = restTemplate.postForEntity(
                     endpoint(), new HttpEntity<>(request, headers), ChatCompletionResponse.class);
@@ -64,6 +117,23 @@ public class OpenAiCompatibleChatService implements AiChatService {
         } catch (RestClientException exception) {
             throw failure("UPSTREAM_ERROR", "AI 服务调用失败", HttpStatus.BAD_GATEWAY, exception);
         }
+    }
+
+    private JsonNode responseFormat(Class<?> responseType, JsonNode schema) {
+        StructuredResponseFormat format = structuredConfig.getResponseFormat();
+        if (format == StructuredResponseFormat.PROMPT_ONLY) return null;
+        com.fasterxml.jackson.databind.node.ObjectNode value = objectMapper.createObjectNode();
+        if (format == StructuredResponseFormat.JSON_OBJECT) {
+            value.put("type", "json_object");
+            return value;
+        }
+        value.put("type", "json_schema");
+        com.fasterxml.jackson.databind.node.ObjectNode descriptor = objectMapper.createObjectNode();
+        descriptor.put("name", responseType.getSimpleName());
+        descriptor.put("strict", true);
+        descriptor.set("schema", schema);
+        value.set("json_schema", descriptor);
+        return value;
     }
 
     private String endpoint() {
@@ -97,15 +167,20 @@ public class OpenAiCompatibleChatService implements AiChatService {
         return new AiServiceException(code, message, status, cause);
     }
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public static class ChatCompletionRequest {
         private final String model;
         private final List<Message> messages;
-        public ChatCompletionRequest(String model, List<Message> messages) {
+        private final JsonNode responseFormat;
+        public ChatCompletionRequest(String model, List<Message> messages, JsonNode responseFormat) {
             this.model = model;
             this.messages = messages;
+            this.responseFormat = responseFormat;
         }
         public String getModel() { return model; }
         public List<Message> getMessages() { return messages; }
+        @JsonProperty("response_format")
+        public JsonNode getResponseFormat() { return responseFormat; }
     }
 
     public static class Message {
