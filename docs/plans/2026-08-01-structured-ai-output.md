@@ -90,12 +90,12 @@ public JsonNode generate(Class<?> responseType);
 - 每个对象定义设置 `additionalProperties: false`；
 - 原始 `Object`、接口、抽象类、通配泛型或无法确定元素类型的集合必须在模型调用前失败。
 
-- [ ] 编写失败测试，覆盖基本字段、枚举、集合、嵌套对象、递归 `children`、required、`additionalProperties: false`、`@Size` 和不支持类型。
-- [ ] 运行 `./mvnw -Dtest=JsonSchemaGeneratorTests test`，确认因生成器不存在而失败。
-- [ ] 实现确定性 Schema 生成；在类型分派、定义缓存和递归引用处加入中文注释。
-- [ ] 确保同一类型多次生成结果完全一致，且工具类不依赖测试夹具或业务模块。
-- [ ] 运行聚焦测试和完整测试，确认通过。
-- [ ] 提交：`feat: generate JSON Schema from Java types`。
+- [x] 编写失败测试，覆盖基本字段、枚举、集合、嵌套对象、递归 `children`、required、`additionalProperties: false`、`@Size` 和不支持类型。
+- [x] 运行 `./mvnw -Dtest=JsonSchemaGeneratorTests test`，确认因生成器不存在而失败。
+- [x] 实现确定性 Schema 生成；在类型分派、定义缓存和递归引用处加入中文注释。
+- [x] 确保同一类型多次生成结果完全一致，且工具类不依赖测试夹具或业务模块。
+- [x] 运行聚焦测试和完整测试，确认通过。
+- [x] 提交：`feat: generate JSON Schema from Java types`。
 
 ### 任务 3：严格 JSON 解析与结构校验
 
