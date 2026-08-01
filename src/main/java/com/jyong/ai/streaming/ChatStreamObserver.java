@@ -11,6 +11,15 @@ import com.jyong.ai.streaming.model.ChatStreamChunk;
  */
 public interface ChatStreamObserver<T> {
 
+    /**
+     * 在读取上游响应前交付取消控制句柄，调用方可在任意线程取消并释放阻塞读取。
+     *
+     * <p>默认空实现使既有观察者无需为不关心取消控制的场景增加样板代码。</p>
+     */
+    default void onSubscribe(StreamCancellation cancellation) {
+        // 默认观察者只接收业务事件。
+    }
+
     void onAttemptStart(int attempt);
 
     void onDelta(ChatStreamChunk chunk);

@@ -1,6 +1,7 @@
 package com.jyong.ai.streaming.model;
 
 import com.jyong.ai.streaming.ChatStreamObserver;
+import com.jyong.ai.streaming.StreamCancellation;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -38,6 +39,7 @@ class ChatStreamProtocolModelTests {
     @Test
     void exposesTheFullObserverLifecycleContract() {
         RecordingObserver observer = new RecordingObserver();
+        StreamCancellation cancellation = new StreamCancellation();
         ChatStreamChunk chunk = new ChatStreamChunk("片段", "provider", "model", 1);
         AiStreamError error = new AiStreamError("CANCELLED", "请求已取消");
 
@@ -45,12 +47,14 @@ class ChatStreamProtocolModelTests {
         observer.onDelta(chunk);
         observer.onComplete("完整响应");
         observer.onError(error);
+        observer.onSubscribe(cancellation);
         observer.cancelled = true;
 
         assertThat(observer.attempt).isEqualTo(1);
         assertThat(observer.chunk).isSameAs(chunk);
         assertThat(observer.response).isEqualTo("完整响应");
         assertThat(observer.error).isSameAs(error);
+        assertThat(observer.cancellation).isSameAs(cancellation);
         assertThat(observer.isCancelled()).isTrue();
     }
 
@@ -59,6 +63,7 @@ class ChatStreamProtocolModelTests {
         private ChatStreamChunk chunk;
         private String response;
         private AiStreamError error;
+        private StreamCancellation cancellation;
         private boolean cancelled;
 
         @Override
@@ -79,6 +84,11 @@ class ChatStreamProtocolModelTests {
         @Override
         public void onError(AiStreamError error) {
             this.error = error;
+        }
+
+        @Override
+        public void onSubscribe(StreamCancellation cancellation) {
+            this.cancellation = cancellation;
         }
 
         @Override

@@ -1,3 +1,5 @@
 event without colon
 data malformed without colon
 data: valid payload
+
+: end of fixture

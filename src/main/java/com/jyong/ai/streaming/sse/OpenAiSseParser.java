@@ -1,12 +1,13 @@
 package com.jyong.ai.streaming.sse;
 
+import com.jyong.ai.streaming.StreamCancellation;
+
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
-import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 /**
@@ -23,17 +24,21 @@ public final class OpenAiSseParser {
      * @return 收到 {@code data: [DONE]} 时返回 {@code true}；取消、线程中断或提前 EOF 时返回 {@code false}
      */
     public boolean parse(InputStream input, Consumer<SseEvent> eventConsumer,
-                         BooleanSupplier cancellationRequested) throws IOException {
+                         StreamCancellation cancellation) throws IOException {
         Objects.requireNonNull(input, "input 不能为空");
         Objects.requireNonNull(eventConsumer, "eventConsumer 不能为空");
-        Objects.requireNonNull(cancellationRequested, "cancellationRequested 不能为空");
+        Objects.requireNonNull(cancellation, "cancellation 不能为空");
 
+        cancellation.register(input);
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8))) {
+            if (shouldStop(cancellation)) {
+                return false;
+            }
             StringBuilder data = new StringBuilder();
             String line;
-            while (!shouldStop(cancellationRequested) && (line = reader.readLine()) != null) {
+            while (!shouldStop(cancellation) && (line = reader.readLine()) != null) {
                 if (line.isEmpty()) {
-                    if (dispatch(data, eventConsumer, cancellationRequested)) {
+                    if (dispatch(data, eventConsumer, cancellation)) {
                         return true;
                     }
                     continue;
@@ -42,25 +47,32 @@ public final class OpenAiSseParser {
                     continue;
                 }
                 int separator = line.indexOf(':');
-                if (separator <= 0 || !"data".equals(line.substring(0, separator))) {
+                if (!"data".equals(line) && (separator <= 0 || !"data".equals(line.substring(0, separator)))) {
                     continue;
                 }
-                String value = line.substring(separator + 1);
+                String value = separator < 0 ? "" : line.substring(separator + 1);
                 if (value.startsWith(" ")) {
                     value = value.substring(1);
                 }
                 data.append(value).append('\n');
             }
-            if (shouldStop(cancellationRequested)) {
+            if (shouldStop(cancellation)) {
                 return false;
             }
-            return dispatch(data, eventConsumer, cancellationRequested);
+            return false;
+        } catch (IOException exception) {
+            if (shouldStop(cancellation)) {
+                return false;
+            }
+            throw exception;
+        } finally {
+            cancellation.unregister(input);
         }
     }
 
     private boolean dispatch(StringBuilder data, Consumer<SseEvent> eventConsumer,
-                             BooleanSupplier cancellationRequested) {
-        if (data.length() == 0 || shouldStop(cancellationRequested)) {
+                             StreamCancellation cancellation) {
+        if (data.length() == 0 || shouldStop(cancellation)) {
             data.setLength(0);
             return false;
         }
@@ -74,7 +86,7 @@ public final class OpenAiSseParser {
         return false;
     }
 
-    private boolean shouldStop(BooleanSupplier cancellationRequested) {
-        return cancellationRequested.getAsBoolean() || Thread.currentThread().isInterrupted();
+    private boolean shouldStop(StreamCancellation cancellation) {
+        return cancellation.isCancelled() || Thread.currentThread().isInterrupted();
     }
 }
