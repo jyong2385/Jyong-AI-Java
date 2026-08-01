@@ -8,9 +8,10 @@
 |---|---|
 | `pom.xml` | Maven 工程、Java 8、Spring Boot 2.7.18 和依赖配置。 |
 | `mvnw`、`mvnw.cmd`、`.mvn/` | Maven Wrapper，保证不同环境使用一致的 Maven 版本。 |
-| `README.md` | 面向使用者的启动、配置、接口和示例说明。 |
+| `README.md` | 面向使用者的项目概览、启动、主要接口、配置入口和分类文档导航。 |
+| `AGENTS.md` | 每次进入项目时优先完整阅读的协作强制规则摘要。 |
 | `.gitignore` | 排除构建产物、IDE 文件、本地配置和密钥文件。 |
-| `application-local.yml` | 本地真实模型配置；被 Git 忽略，不得提交。 |
+| 本地外部配置 | 真实模型配置由项目根目录中被 Git 忽略的 `application-local.yml` 按需提供，不属于仓库导航文件。 |
 | `docs/PROJECT_STRUCTURE.md` | 当前项目导航和文件职责说明。 |
 
 ## 2. 主代码目录
@@ -129,14 +130,19 @@ DocumentSummaryController
 
 测试目录不得保存可供生产复用的 Schema、解析、校验或重试实现。
 
-## 5. 设计与计划目录
+## 5. 协作与文档目录
 
-| 路径 | 作用 |
+| 路径 | 用途与关键入口 |
 |---|---|
-| `docs/superpowers/specs/` | 保存经过确认、具有长期参考价值的设计方案。 |
-| `docs/plans/` | 保存中文实施计划、任务复选框和最终验证证据。 |
-| `docs/superpowers/specs/2026-08-01-structured-ai-output-design.md` | 本次结构化输出设计方案。 |
-| `docs/plans/2026-08-01-structured-ai-output.md` | 本次结构化输出实施计划。 |
+| `AGENTS.md` | 项目协作强制规则摘要；开始任务时优先完整阅读。 |
+| `docs/standards/` | 长期遵守的开发、文档与协作规范；入口为 `AI_DEVELOPMENT_GUIDE.md`。 |
+| `docs/designs/` | 通用能力、架构与重要功能的技术设计；包括 `2026-08-01-ai-development-governance-design.md`、`2026-08-01-structured-ai-output-design.md`。 |
+| `docs/features/` | 已实现功能的使用方式、流程与边界；入口为 `structured-output.md`、`document-summary.md`。 |
+| `docs/plans/` | 中文实施计划、执行复选框与完成证据；可参考 `2026-08-01-structured-ai-output.md`。 |
+| `docs/testing/` | 重要功能的测试输入、输出、环境与结果报告；目录说明见 `README.md`。 |
+| `docs/templates/` | 可复用文档模板；入口为 `TEST_REPORT_TEMPLATE.md`。 |
+
+README 保持项目概览和使用入口。算法、协议、重试机制、合并规则与测试矩阵应分别归入上述分类文档，并保持链接可用。
 
 ## 6. 推荐扩展入口
 
@@ -145,4 +151,4 @@ DocumentSummaryController
 - 新增业务结构约束：在通用结构校验之后增加独立业务 Validator，不要把业务规则写入通用 Schema 工具。
 - 新增提示词：放入 `src/main/resources/prompts/<业务名称>/`，通过专用加载器读取。
 - 新增测试数据：放入 `src/test/resources/test-data/<业务名称>/`，不得混入生产资源。
-- 新增重要功能：先在 `docs/superpowers/specs` 保存中文设计，再在 `docs/plans` 保存中文实施计划。
+- 新增重要功能：先在 `docs/designs` 保存中文设计，再在 `docs/plans` 保存中文实施计划；已实现功能的使用方式与边界归入 `docs/features/`。

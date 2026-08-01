@@ -1,34 +1,15 @@
 # Jyong AI Java 学习项目
 
-这是一个面向 AI 技术学习的 Java 8 / Spring Boot 基础项目。它用项目自己的接口隔离具体模型供应商，默认无需 API Key 即可运行，也可以切换到任何支持 OpenAI Chat Completions 协议的服务。
+这是一个基于 Java 8 / Spring Boot 的 AI 技术学习项目。项目通过自己的服务接口隔离模型供应商：默认使用无需 API Key 的本地 Mock，也可切换到兼容 OpenAI Chat Completions 协议的真实服务。
 
 ## 技术栈
 
 - Java 8（也可使用更高版本 JDK 编译运行）
-- Spring Boot 2.7.18
+- Spring Boot 2.7.18、Spring MVC、Bean Validation、RestTemplate
 - Maven 3.9.7 Wrapper
-- Spring MVC、Bean Validation、RestTemplate
 - JUnit 5、MockMvc、MockRestServiceServer
 
 Spring Boot 3.x 要求 Java 17，因此本项目使用兼容 Java 8 的 Spring Boot 2.7.18。
-
-## 项目结构
-
-```text
-src/main/java/com/jyong/ai/
-├── config/       # AI 配置和 HTTP 客户端
-├── controller/   # REST API
-├── exception/    # 统一异常与错误响应
-├── model/        # 项目自己的请求/响应模型
-└── service/      # 通用接口及 Mock/OpenAI 兼容实现
-```
-
-详细设计与实施记录分别位于：
-
-- `docs/superpowers/specs/`
-- `docs/plans/`
-
-更完整的目录、关键文件职责和扩展入口请阅读 [`docs/PROJECT_STRUCTURE.md`](docs/PROJECT_STRUCTURE.md)。
 
 ## 快速开始
 
@@ -38,13 +19,13 @@ src/main/java/com/jyong/ai/
 ./mvnw test
 ```
 
-启动应用（默认使用本地 Mock）：
+启动应用。默认 `ai.provider=mock`，不访问网络也不需要 API Key：
 
 ```bash
 ./mvnw spring-boot:run
 ```
 
-调用聊天接口：
+调用文本聊天接口：
 
 ```bash
 curl -X POST http://localhost:8080/api/ai/chat \
@@ -52,19 +33,38 @@ curl -X POST http://localhost:8080/api/ai/chat \
   -d '{"message":"你好，请介绍一下大语言模型"}'
 ```
 
-示例响应：
+## 主要接口与运行边界
 
-```json
-{
-  "content": "Mock AI 收到消息：你好，请介绍一下大语言模型",
-  "provider": "mock",
-  "model": "mock-model"
-}
+| 接口或能力 | 用途 | 详细说明 |
+|---|---|---|
+| `POST /api/ai/chat` | 发送普通文本聊天请求。 | [项目结构导航](docs/PROJECT_STRUCTURE.md) |
+| `AiChatService.chat(message, ResponseType.class)` | 以具体 Java 类型请求结构化 JSON。 | [结构化输出功能说明](docs/features/structured-output.md) |
+| `POST /api/ai/document-summary` | 根据大纲树和正文切片生成全文摘要，并尝试补充非叶子节点摘要。 | [文档大纲摘要功能说明](docs/features/document-summary.md) |
+
+默认 Mock 可用于应用启动、文本接口和类型调用的连通性演示。其泛型 JSON 调用只会反射创建空 JavaBean，不生成 Schema、不执行 JSON 或 Bean Validation，也不重试；文档摘要接口因此可能返回 `docSummary: null`。要获得真实、受结构化约束的模型结果，应配置 `ai.provider=openai-compatible`；具体协议、校验和重试边界见对应功能说明。
+
+## 配置入口
+
+可提交的安全默认配置位于 [src/main/resources/application.yml](src/main/resources/application.yml)。密钥必须通过环境变量或被 Git 忽略的项目根目录 `application-local.yml` 提供，不能写入代码、提交到 Git 或输出到日志。使用 `application-local.yml` 时必须激活 `local` profile；仅创建该文件不会使配置生效：
+
+```bash
+./mvnw spring-boot:run -Dspring-boot.run.profiles=local
 ```
 
-## 使用 OpenAI 兼容服务
+常用环境变量：
 
-密钥必须通过环境变量或外部配置提供，严禁写入代码、提交到 Git 或输出到日志。
+| 变量 | 默认值 | 说明 |
+|---|---|---|
+| `AI_PROVIDER` | `mock` | `mock` 或 `openai-compatible` |
+| `AI_BASE_URL` | `https://api.openai.com` | 兼容服务根地址 |
+| `AI_API_KEY` | 空 | 真实服务密钥 |
+| `AI_MODEL` | `gpt-3.5-turbo` | 服务支持的模型名称 |
+| `AI_CONNECT_TIMEOUT_MS` | `5000` | 连接超时毫秒数 |
+| `AI_READ_TIMEOUT_MS` | `30000` | 响应读取超时毫秒数 |
+| `AI_STRUCTURED_MAX_ATTEMPTS` | `3` | 结构化输出总尝试次数，范围 1—5 |
+| `AI_STRUCTURED_RESPONSE_FORMAT` | `json-object` | `json-schema`、`json-object` 或 `prompt-only` |
+
+使用 OpenAI 兼容服务的最小示例：
 
 ```bash
 export AI_PROVIDER=openai-compatible
@@ -74,98 +74,13 @@ export AI_MODEL=gpt-3.5-turbo
 ./mvnw spring-boot:run
 ```
 
-支持的环境变量：
+## 文档导航
 
-| 变量 | 默认值 | 说明 |
-|---|---|---|
-| `AI_PROVIDER` | `mock` | `mock` 或 `openai-compatible` |
-| `AI_BASE_URL` | `https://api.openai.com` | OpenAI 兼容服务根地址 |
-| `AI_API_KEY` | 空 | 真实服务密钥 |
-| `AI_MODEL` | `gpt-3.5-turbo` | 服务支持的模型名称 |
-| `AI_CONNECT_TIMEOUT_MS` | `5000` | 连接超时毫秒数 |
-| `AI_READ_TIMEOUT_MS` | `30000` | 响应读取超时毫秒数 |
-| `AI_STRUCTURED_MAX_ATTEMPTS` | `3` | JSON 格式错误时的总尝试次数，范围 1—5 |
-| `AI_STRUCTURED_RESPONSE_FORMAT` | `json-object` | `json-schema`、`json-object` 或 `prompt-only` |
-
-不同服务支持的模型名称会变化，请以你所使用服务的文档为准。
-
-## 文本与 JSON 结构化调用
-
-普通文本调用保持原有接口：
-
-```java
-ChatResponse response = aiChatService.chat("解释什么是 RAG");
-```
-
-需要 JSON 时，调用方直接传入目标 Java 类：
-
-```java
-StructuredChatResponse<YourResponse> response =
-        aiChatService.chat(prompt, YourResponse.class);
-YourResponse data = response.getData();
-```
-
-框架会根据 `YourResponse.class` 生成 JSON Schema，并依次执行完整 JSON 解析、Schema 校验、未知字段拒绝、严格反序列化和 Bean Validation。只有模型内容格式或结构错误才会重试；鉴权、网络、超时和上游 HTTP 错误会立即返回。
-
-Schema 工具也可以独立使用：
-
-```java
-JsonNode schema = jsonSchemaGenerator.generate(YourResponse.class);
-```
-
-系统不会删除 Markdown 围栏、补全括号或丢弃未知字段来“修复”模型输出，以免把错误数据伪装成有效结果。
-
-## 错误响应
-
-无效请求与上游服务错误都会返回统一结构：
-
-```json
-{
-  "code": "INVALID_REQUEST",
-  "message": "message 不能为空",
-  "timestamp": "2026-08-01T01:00:00Z"
-}
-```
-
-项目不会把 API Key、上游完整响应或内部异常堆栈返回给客户端。
-
-## 文档大纲摘要生成
-
-接口会根据完整大纲树、节点正文切片和已有叶子摘要生成必填全文摘要，并尽力生成非叶子节点摘要。正常情况下只调用一次；JSON 格式或通用结构错误时会在配置上限内重试：
-
-```bash
-curl -X POST http://localhost:8080/api/ai/document-summary \
-  -H 'Content-Type: application/json' \
-  --data-binary @src/test/resources/test-data/document-summary/request.json
-```
-
-模型只返回 `docSummary` 和扁平的 `sectionSummaries`。服务端按 `sectionNodeId` 把有效的非叶子摘要合并到原始树副本；节点摘要可以部分缺失或全部缺失，未知 ID、叶子 ID、空摘要和超长摘要会被忽略。原始节点、标题、顺序、层级和叶子摘要不会由模型决定。
-
-`docSummary` 必须非空；缺失、空值或结构化输出重试耗尽时返回 `502 AI_INVALID_STRUCTURED_OUTPUT`，不会暴露模型原文。
-
-相关资源：
-
-- 优化提示词：`src/main/resources/prompts/document-summary/document-summary-prompt.txt`
-- 请求测试数据：`src/test/resources/test-data/document-summary/request.json`
-- 模型响应数据：`src/test/resources/test-data/document-summary/model-response.json`
-- 期望结果数据：`src/test/resources/test-data/document-summary/expected-response.json`
-
-当前版本每次尝试都会将整份输入发送给模型，适合能放入模型上下文窗口的文档。超长文档的分层批处理不在本阶段范围内。
-
-本地使用被 Git 忽略的 `application-local.yml` 启动 DeepSeek 等兼容服务：
-
-```bash
-./mvnw spring-boot:run -Dspring-boot.run.profiles=local
-```
-
-请确保本地配置文件位于项目根目录，且不要把密钥写入 `src/main/resources`。
-
-## 后续学习建议
-
-建议按以下顺序扩展，每次开发前先在 `docs/plans/` 新建计划：
-
-1. 多轮对话与上下文窗口
-2. 流式输出（SSE）
-3. Prompt 模板与结构化输出
-4. Embedding 与向量检索（RAG）
-5. Tool Calling 与 Agent
+- [协作规则](AGENTS.md)：进入项目时优先阅读的强制摘要。
+- [项目结构与扩展入口](docs/PROJECT_STRUCTURE.md)：代码阅读和目录导航。
+- [开发协作规范](docs/standards/AI_DEVELOPMENT_GUIDE.md)：计划、分支、提交、测试和文档规则。
+- [技术设计](docs/designs/)：架构与重要功能设计；例如 [AI 协作开发治理设计](docs/designs/2026-08-01-ai-development-governance-design.md)。
+- [功能说明](docs/features/)：已实现功能的使用方式和边界，包括 [结构化输出](docs/features/structured-output.md) 与 [文档大纲摘要](docs/features/document-summary.md)。
+- [实施计划](docs/plans/)：中文计划、执行复选框和完成证据。
+- [测试报告](docs/testing/README.md)：重要功能的可复核测试记录。
+- [文档模板](docs/templates/TEST_REPORT_TEMPLATE.md)：测试报告等可复用模板。

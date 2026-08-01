@@ -25,6 +25,7 @@ replay_pid*
 
 # Codex isolated worktrees
 .worktrees/
+.codex/
 
 # Maven
 target/
