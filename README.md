@@ -45,7 +45,11 @@ curl -X POST http://localhost:8080/api/ai/chat \
 
 ## 配置入口
 
-可提交的安全默认配置位于 [src/main/resources/application.yml](src/main/resources/application.yml)。密钥必须通过环境变量或被 Git 忽略的项目根目录 `application-local.yml` 提供，不能写入代码、提交到 Git 或输出到日志。
+可提交的安全默认配置位于 [src/main/resources/application.yml](src/main/resources/application.yml)。密钥必须通过环境变量或被 Git 忽略的项目根目录 `application-local.yml` 提供，不能写入代码、提交到 Git 或输出到日志。使用 `application-local.yml` 时必须激活 `local` profile；仅创建该文件不会使配置生效：
+
+```bash
+./mvnw spring-boot:run -Dspring-boot.run.profiles=local
+```
 
 常用环境变量：
 
