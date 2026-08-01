@@ -162,6 +162,116 @@ public class OpenAiCompatibleChatService implements AiChatService {
     }
 
     @Override
+    public <T> void chatStream(String message, Class<T> responseType,
+                               ChatStreamObserver<StructuredChatResponse<T>> observer) {
+        StreamCancellation cancellation = new StreamCancellation();
+        AtomicBoolean terminalStarted = new AtomicBoolean(false);
+        try {
+            observer.onSubscribe(cancellation);
+            if (cancellation.isCancelled()) {
+                notifyError(observer, cancellation, terminalStarted, "CANCELLED", "请求已取消");
+                return;
+            }
+            if (!StringUtils.hasText(message)) {
+                throw new InvalidStructuredOutputRequestException("message 不能为空");
+            }
+            if (message.length() > 4000) {
+                throw new InvalidStructuredOutputRequestException("message 长度不能超过 4000 个字符");
+            }
+
+            JsonNode schema = schemaGenerator.generate(responseType);
+            JsonNode format = responseFormat(responseType, schema);
+            StructuredOutputValidationException lastFailure = null;
+            int maxAttempts = structuredConfig.getMaxAttempts();
+            for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+                if (cancellation.isCancelled()) {
+                    notifyError(observer, cancellation, terminalStarted, "CANCELLED", "请求已取消");
+                    return;
+                }
+                observer.onAttemptStart(attempt);
+                if (cancellation.isCancelled()) {
+                    notifyError(observer, cancellation, terminalStarted, "CANCELLED", "请求已取消");
+                    return;
+                }
+
+                String prompt = attempt == 1
+                        ? promptBuilder.initial(message, schema)
+                        : promptBuilder.retry(message, schema, lastFailure.getErrorType().name());
+                StringBuilder content = new StringBuilder();
+                int currentAttempt = attempt;
+                Boolean done = streamingRestTemplate.execute(endpoint(), HttpMethod.POST, request -> {
+                    if (cancellation.isCancelled()) {
+                        throw failure("CANCELLED", "请求已取消", HttpStatus.BAD_GATEWAY, null);
+                    }
+                    request.getHeaders().setContentType(MediaType.APPLICATION_JSON);
+                    request.getHeaders().setAccept(Collections.singletonList(MediaType.TEXT_EVENT_STREAM));
+                    request.getHeaders().setBearerAuth(config.getApiKey());
+                    ChatCompletionRequest payload = new ChatCompletionRequest(config.getModel(),
+                            Collections.singletonList(new Message("user", prompt)), format, true);
+                    objectMapper.writeValue(request.getBody(), payload);
+                }, response -> extractStructuredStream(response, content, observer,
+                        cancellation, currentAttempt));
+
+                if (cancellation.isCancelled()) {
+                    notifyError(observer, cancellation, terminalStarted, "CANCELLED", "请求已取消");
+                    return;
+                }
+                if (!Boolean.TRUE.equals(done) || content.length() == 0) {
+                    notifyError(observer, cancellation, terminalStarted,
+                            "UPSTREAM_INVALID_RESPONSE", "AI 服务返回了无效响应");
+                    return;
+                }
+                try {
+                    T data = structuredValidator.parseAndValidate(content.toString(), responseType, schema);
+                    if (terminalStarted.compareAndSet(false, true)) {
+                        if (cancellation.isCancelled()) {
+                            notifyReservedError(observer, cancellation, "CANCELLED", "请求已取消");
+                            return;
+                        }
+                        observer.onComplete(new StructuredChatResponse<>(data,
+                                "openai-compatible", config.getModel(), attempt));
+                    }
+                    return;
+                } catch (StructuredOutputValidationException exception) {
+                    // 只有当前尝试的完整模型内容校验失败才重试；传输和取消错误立即终止。
+                    lastFailure = exception;
+                }
+            }
+            notifyError(observer, cancellation, terminalStarted,
+                    "AI_INVALID_STRUCTURED_OUTPUT", "AI 未返回符合约束的 JSON");
+        } catch (InvalidStructuredOutputRequestException exception) {
+            notifyError(observer, cancellation, terminalStarted,
+                    "INVALID_STRUCTURED_OUTPUT_REQUEST", exception.getMessage());
+        } catch (AiServiceException exception) {
+            notifyError(observer, cancellation, terminalStarted,
+                    exception.getCode(), exception.getMessage());
+        } catch (HttpStatusCodeException exception) {
+            if (exception.getStatusCode() == HttpStatus.UNAUTHORIZED
+                    || exception.getStatusCode() == HttpStatus.FORBIDDEN) {
+                notifyError(observer, cancellation, terminalStarted,
+                        "UPSTREAM_AUTH_ERROR", "AI 服务鉴权失败");
+            } else {
+                notifyError(observer, cancellation, terminalStarted,
+                        "UPSTREAM_ERROR", "AI 服务调用失败");
+            }
+        } catch (ResourceAccessException exception) {
+            if (isTimeout(exception)) {
+                notifyError(observer, cancellation, terminalStarted,
+                        "UPSTREAM_TIMEOUT", "AI 服务响应超时");
+            } else {
+                notifyError(observer, cancellation, terminalStarted,
+                        "UPSTREAM_ERROR", "AI 服务调用失败");
+            }
+        } catch (RestClientException exception) {
+            notifyError(observer, cancellation, terminalStarted,
+                    "UPSTREAM_ERROR", "AI 服务调用失败");
+        } catch (RuntimeException exception) {
+            notifyError(observer, cancellation, terminalStarted,
+                    "STREAM_DELIVERY_ERROR", "流式响应发送失败");
+        }
+    }
+
+    @Override
     public <T> StructuredChatResponse<T> chat(String message, Class<T> responseType) {
         if (!StringUtils.hasText(message)) {
             throw new InvalidStructuredOutputRequestException("message 不能为空");
@@ -237,6 +347,16 @@ public class OpenAiCompatibleChatService implements AiChatService {
     private void consumeTextDelta(String data, StringBuilder content,
                                   ChatStreamObserver<ChatResponse> observer,
                                   StreamCancellation cancellation) {
+        String value = parseDeltaContent(data);
+        if (value == null) return;
+        content.append(value);
+        observer.onDelta(new ChatStreamChunk(value, "openai-compatible", config.getModel(), 1));
+        if (cancellation.isCancelled()) {
+            throw failure("CANCELLED", "请求已取消", HttpStatus.BAD_GATEWAY, null);
+        }
+    }
+
+    private String parseDeltaContent(String data) {
         JsonNode root;
         try {
             root = objectMapper.readTree(data);
@@ -264,17 +384,25 @@ public class OpenAiCompatibleChatService implements AiChatService {
         }
         JsonNode deltaContent = delta.get("content");
         if (deltaContent == null || deltaContent.isNull()) {
-            return;
+            return null;
         }
         if (!deltaContent.isTextual()) {
             throw invalidStreamResponse(null);
         }
         if (deltaContent.textValue().isEmpty()) {
-            return;
+            return null;
         }
-        String value = deltaContent.textValue();
+        return deltaContent.textValue();
+    }
+
+    private <T> void consumeStructuredDelta(String data, StringBuilder content,
+                                             ChatStreamObserver<StructuredChatResponse<T>> observer,
+                                             StreamCancellation cancellation, int attempt) {
+        String value = parseDeltaContent(data);
+        if (value == null) return;
         content.append(value);
-        observer.onDelta(new ChatStreamChunk(value, "openai-compatible", config.getModel(), 1));
+        observer.onDelta(new ChatStreamChunk(
+                value, "openai-compatible", config.getModel(), attempt));
         if (cancellation.isCancelled()) {
             throw failure("CANCELLED", "请求已取消", HttpStatus.BAD_GATEWAY, null);
         }
@@ -300,6 +428,25 @@ public class OpenAiCompatibleChatService implements AiChatService {
         }
         return sseParser.parse(response.getBody(), event ->
                 consumeTextDelta(event.getData(), content, observer, cancellation), cancellation);
+    }
+
+    private <T> boolean extractStructuredStream(
+            org.springframework.http.client.ClientHttpResponse response,
+            StringBuilder content,
+            ChatStreamObserver<StructuredChatResponse<T>> observer,
+            StreamCancellation cancellation,
+            int attempt) throws IOException {
+        MediaType contentType;
+        try {
+            contentType = response.getHeaders().getContentType();
+        } catch (InvalidMediaTypeException exception) {
+            throw invalidStreamResponse(exception);
+        }
+        if (contentType == null || !MediaType.TEXT_EVENT_STREAM.isCompatibleWith(contentType)) {
+            rejectNonSseResponse(response.getBody(), cancellation);
+        }
+        return sseParser.parse(response.getBody(), event -> consumeStructuredDelta(
+                event.getData(), content, observer, cancellation, attempt), cancellation);
     }
 
     private void rejectNonSseResponse(InputStream input, StreamCancellation cancellation) throws IOException {

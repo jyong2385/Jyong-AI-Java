@@ -43,6 +43,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -54,6 +55,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import javax.validation.Validation;
+import javax.validation.constraints.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -669,6 +671,293 @@ class OpenAiCompatibleChatServiceTests {
         server.verify();
     }
 
+    @Test
+    void streamsStructuredJsonAcrossTokenBoundariesAndCompletesWithValidatedData() throws Exception {
+        TrackingResponse response = structuredSse("{\"val", "ue\":\"", "ok\"}");
+        SequencedTrackingExchange exchange = new SequencedTrackingExchange(response);
+        OpenAiCompatibleChatService streamingService = createService(
+                restTemplate, new RestTemplate(exchange), properties);
+        StructuredRecordingObserver<Result> observer = new StructuredRecordingObserver<>();
+
+        streamingService.chatStream("生成结果", Result.class, observer);
+
+        JsonNode request = new ObjectMapper().readTree(exchange.requests.get(0).body.toByteArray());
+        assertThat(request.path("stream").asBoolean()).isTrue();
+        assertThat(request.path("response_format").path("type").asText()).isEqualTo("json_object");
+        assertThat(request.path("messages").get(0).path("content").asText()).contains("JSON Schema");
+        assertThat(observer.attempts).containsExactly(1);
+        assertThat(observer.deltaContents()).containsExactly("{\"val", "ue\":\"", "ok\"}");
+        assertThat(observer.deltas).extracting(ChatStreamChunk::getAttempt).containsExactly(1, 1, 1);
+        assertThat(observer.completed.getData().getValue()).isEqualTo("ok");
+        assertThat(observer.completed.getAttempts()).isEqualTo(1);
+        assertThat(observer.errors).isEmpty();
+        assertThat(response.closed).isTrue();
+        assertThat(response.body.closed).isTrue();
+    }
+
+    @Test
+    void retriesOnlyInvalidStructuredContentWithIndependentAttemptBuffers() throws Exception {
+        TrackingResponse invalid = structuredSse("not ", "json-private");
+        TrackingResponse valid = structuredSse("{\"value\":", "\"fixed\"}");
+        SequencedTrackingExchange exchange = new SequencedTrackingExchange(invalid, valid);
+        OpenAiCompatibleChatService streamingService = createService(
+                restTemplate, new RestTemplate(exchange), properties);
+        StructuredRecordingObserver<Result> observer = new StructuredRecordingObserver<>();
+
+        streamingService.chatStream("生成结果", Result.class, observer);
+
+        assertThat(observer.attempts).containsExactly(1, 2);
+        assertThat(observer.deltaContents()).containsExactly(
+                "not ", "json-private", "{\"value\":", "\"fixed\"}");
+        assertThat(observer.deltas).extracting(ChatStreamChunk::getAttempt).containsExactly(1, 1, 2, 2);
+        assertThat(observer.completed.getData().getValue()).isEqualTo("fixed");
+        assertThat(observer.completed.getAttempts()).isEqualTo(2);
+        assertThat(observer.errors).isEmpty();
+        assertThat(exchange.requests).hasSize(2);
+        JsonNode firstRequest = requestJson(exchange.requests.get(0));
+        JsonNode retryRequest = requestJson(exchange.requests.get(1));
+        assertThat(retryRequest.path("response_format"))
+                .isEqualTo(firstRequest.path("response_format"));
+        String firstPrompt = firstRequest.path("messages").get(0).path("content").asText();
+        String retryPrompt = retryRequest.path("messages").get(0).path("content").asText();
+        assertThat(schemaText(retryPrompt)).isEqualTo(schemaText(firstPrompt));
+        assertThat(retryPrompt)
+                .contains("INVALID_JSON", "重新生成完整 JSON")
+                .doesNotContain("json-private");
+    }
+
+    @Test
+    void retriesUnknownFieldsAndBeanValidationWithTheSameSchema() throws Exception {
+        TrackingResponse unknownField = structuredSse("{\"value\":\"ok\",\"private\":\"raw\"}");
+        TrackingResponse beanInvalid = structuredSse("{\"value\":\"wrong\"}");
+        TrackingResponse valid = structuredSse("{\"value\":\"ok\"}");
+        SequencedTrackingExchange exchange = new SequencedTrackingExchange(
+                unknownField, beanInvalid, valid);
+        OpenAiCompatibleChatService streamingService = createService(
+                restTemplate, new RestTemplate(exchange), properties);
+        StructuredRecordingObserver<PatternResult> observer = new StructuredRecordingObserver<>();
+
+        streamingService.chatStream("生成校验结果", PatternResult.class, observer);
+
+        assertThat(observer.attempts).containsExactly(1, 2, 3);
+        assertThat(observer.completed.getData().getValue()).isEqualTo("ok");
+        assertThat(observer.completed.getAttempts()).isEqualTo(3);
+        JsonNode firstRequest = requestJson(exchange.requests.get(0));
+        JsonNode secondRequest = requestJson(exchange.requests.get(1));
+        JsonNode thirdRequest = requestJson(exchange.requests.get(2));
+        assertThat(secondRequest.path("messages").get(0).path("content").asText())
+                .contains("UNKNOWN_FIELD").doesNotContain("private", "raw");
+        assertThat(thirdRequest.path("messages").get(0).path("content").asText())
+                .contains("BEAN_VALIDATION").doesNotContain("wrong");
+        assertThat(secondRequest.path("response_format")).isEqualTo(firstRequest.path("response_format"));
+        assertThat(thirdRequest.path("response_format")).isEqualTo(firstRequest.path("response_format"));
+    }
+
+    @Test
+    void reportsOneSafeErrorWithoutUnvalidatedDataWhenStructuredRetriesAreExhausted() {
+        properties.getStructuredOutput().setMaxAttempts(2);
+        TrackingResponse first = structuredSse("bad-first-private");
+        TrackingResponse second = structuredSse("bad-second-private");
+        SequencedTrackingExchange exchange = new SequencedTrackingExchange(first, second);
+        OpenAiCompatibleChatService streamingService = createService(
+                restTemplate, new RestTemplate(exchange), properties);
+        StructuredRecordingObserver<Result> observer = new StructuredRecordingObserver<>();
+
+        assertThatCode(() -> streamingService.chatStream("生成结果", Result.class, observer))
+                .doesNotThrowAnyException();
+
+        assertThat(observer.attempts).containsExactly(1, 2);
+        assertThat(observer.completed).isNull();
+        assertThat(observer.errors).hasSize(1);
+        assertThat(observer.errors.get(0).getCode()).isEqualTo("AI_INVALID_STRUCTURED_OUTPUT");
+        assertThat(observer.errors.get(0).getMessage())
+                .isEqualTo("AI 未返回符合约束的 JSON")
+                .doesNotContain("bad-first-private", "bad-second-private");
+        assertThat(exchange.requests).hasSize(2);
+    }
+
+    @Test
+    void doesNotRetryStructuredStreamUpstreamFailures() {
+        TrackingResponse response = TrackingResponse.http(
+                HttpStatus.INTERNAL_SERVER_ERROR, "private upstream structured detail");
+        SequencedTrackingExchange exchange = new SequencedTrackingExchange(response);
+        OpenAiCompatibleChatService streamingService = createService(
+                restTemplate, new RestTemplate(exchange), properties);
+        StructuredRecordingObserver<Result> observer = new StructuredRecordingObserver<>();
+
+        streamingService.chatStream("生成结果", Result.class, observer);
+
+        assertThat(observer.attempts).containsExactly(1);
+        assertThat(observer.completed).isNull();
+        assertThat(observer.errors).extracting(AiStreamError::getCode).containsExactly("UPSTREAM_ERROR");
+        assertThat(observer.errors.get(0).getMessage()).doesNotContain("private upstream structured detail");
+        assertThat(exchange.requests).hasSize(1);
+    }
+
+    @Test
+    void structuredCancellationBeforeSubscribeAttemptAndDeltaNeverRetriesOrCompletes() {
+        assertStructuredCancellationAt(0, 0);
+        assertStructuredCancellationAt(1, 0);
+        assertStructuredCancellationAt(2, 1);
+    }
+
+    @Test
+    void structuredCancellationAtRetryAttemptStartInvalidatesFirstAttemptWithoutSecondRequest() {
+        TrackingResponse invalid = structuredSse("not-json");
+        SequencedTrackingExchange exchange = new SequencedTrackingExchange(invalid);
+        OpenAiCompatibleChatService streamingService = createService(
+                restTemplate, new RestTemplate(exchange), properties);
+        StructuredRecordingObserver<Result> observer = new StructuredRecordingObserver<Result>() {
+            @Override
+            public void onAttemptStart(int attempt) {
+                super.onAttemptStart(attempt);
+                if (attempt == 2) cancellation.cancel();
+            }
+        };
+
+        streamingService.chatStream("生成结果", Result.class, observer);
+
+        assertThat(observer.attempts).containsExactly(1, 2);
+        assertThat(observer.completed).isNull();
+        assertThat(observer.errors).extracting(AiStreamError::getCode).containsExactly("CANCELLED");
+        assertThat(exchange.requests).hasSize(1);
+    }
+
+    @Test
+    void structuredObserverCallbackFailuresAreContainedAndTerminalNotificationOccursOnce() {
+        assertStructuredCallbackFailure(0, "STREAM_DELIVERY_ERROR", 1);
+        assertStructuredCallbackFailure(1, "STREAM_DELIVERY_ERROR", 1);
+        assertStructuredCallbackFailure(2, "STREAM_DELIVERY_ERROR", 1);
+        assertStructuredCallbackFailure(3, null, 0);
+
+        TrackingResponse malformed = structuredSse("not-json");
+        properties.getStructuredOutput().setMaxAttempts(1);
+        OpenAiCompatibleChatService streamingService = createService(restTemplate,
+                new RestTemplate(new SequencedTrackingExchange(malformed)), properties);
+        AtomicInteger errors = new AtomicInteger();
+        ChatStreamObserver<StructuredChatResponse<Result>> observer = new ChatStreamObserver<StructuredChatResponse<Result>>() {
+            @Override public void onSubscribe(StreamCancellation cancellation) { }
+            @Override public void onAttemptStart(int attempt) { }
+            @Override public void onDelta(ChatStreamChunk chunk) { }
+            @Override public void onComplete(StructuredChatResponse<Result> response) { }
+            @Override public void onError(AiStreamError error) {
+                errors.incrementAndGet();
+                throw new IllegalStateException("downstream error callback failed");
+            }
+        };
+
+        assertThatCode(() -> streamingService.chatStream("生成结果", Result.class, observer))
+                .doesNotThrowAnyException();
+        assertThat(errors).hasValue(1);
+    }
+
+    private void assertStructuredCancellationAt(int stage, int expectedRequests) {
+        TrackingResponse response = structuredSse("{\"value\":\"ok\"}");
+        SequencedTrackingExchange exchange = new SequencedTrackingExchange(response);
+        OpenAiCompatibleChatService streamingService = createService(
+                restTemplate, new RestTemplate(exchange), properties);
+        StructuredRecordingObserver<Result> observer = new StructuredRecordingObserver<Result>() {
+            @Override
+            public void onSubscribe(StreamCancellation cancellation) {
+                super.onSubscribe(cancellation);
+                if (stage == 0) cancellation.cancel();
+            }
+
+            @Override
+            public void onAttemptStart(int attempt) {
+                super.onAttemptStart(attempt);
+                if (stage == 1) cancellation.cancel();
+            }
+
+            @Override
+            public void onDelta(ChatStreamChunk chunk) {
+                super.onDelta(chunk);
+                if (stage == 2) cancellation.cancel();
+            }
+        };
+
+        streamingService.chatStream("生成结果", Result.class, observer);
+
+        assertThat(observer.completed).isNull();
+        assertThat(observer.errors).extracting(AiStreamError::getCode).containsExactly("CANCELLED");
+        assertThat(exchange.requests).hasSize(expectedRequests);
+    }
+
+    private void assertStructuredCallbackFailure(int stage, String expectedCode, int expectedErrorCalls) {
+        TrackingResponse response = structuredSse("{\"value\":\"ok\"}");
+        SequencedTrackingExchange exchange = new SequencedTrackingExchange(response);
+        OpenAiCompatibleChatService streamingService = createService(
+                restTemplate, new RestTemplate(exchange), properties);
+        AtomicInteger completeCalls = new AtomicInteger();
+        AtomicInteger errorCalls = new AtomicInteger();
+        AtomicReference<AiStreamError> error = new AtomicReference<>();
+        ChatStreamObserver<StructuredChatResponse<Result>> observer =
+                new ChatStreamObserver<StructuredChatResponse<Result>>() {
+            @Override
+            public void onSubscribe(StreamCancellation cancellation) {
+                if (stage == 0) throw new IllegalStateException("subscribe callback failed");
+            }
+
+            @Override
+            public void onAttemptStart(int attempt) {
+                if (stage == 1) throw new IllegalStateException("attempt callback failed");
+            }
+
+            @Override
+            public void onDelta(ChatStreamChunk chunk) {
+                if (stage == 2) throw new IllegalStateException("delta callback failed");
+            }
+
+            @Override
+            public void onComplete(StructuredChatResponse<Result> completed) {
+                completeCalls.incrementAndGet();
+                if (stage == 3) throw new IllegalStateException("complete callback failed");
+            }
+
+            @Override
+            public void onError(AiStreamError streamError) {
+                errorCalls.incrementAndGet();
+                error.set(streamError);
+            }
+        };
+
+        assertThatCode(() -> streamingService.chatStream("生成结果", Result.class, observer))
+                .doesNotThrowAnyException();
+
+        assertThat(errorCalls).hasValue(expectedErrorCalls);
+        if (expectedCode != null) assertThat(error.get().getCode()).isEqualTo(expectedCode);
+        if (stage == 3) assertThat(completeCalls).hasValue(1);
+    }
+
+    private JsonNode requestJson(TrackingRequest request) throws IOException {
+        return new ObjectMapper().readTree(request.body.toByteArray());
+    }
+
+    private String schemaText(String prompt) {
+        String marker = "JSON Schema：\n";
+        return prompt.substring(prompt.indexOf(marker) + marker.length());
+    }
+
+    private TrackingResponse structuredSse(String... deltas) {
+        try {
+            ObjectMapper mapper = new ObjectMapper();
+            StringBuilder stream = new StringBuilder();
+            for (String delta : deltas) {
+                com.fasterxml.jackson.databind.node.ObjectNode root = mapper.createObjectNode();
+                com.fasterxml.jackson.databind.node.ObjectNode deltaNode = mapper.createObjectNode();
+                deltaNode.put("content", delta);
+                com.fasterxml.jackson.databind.node.ObjectNode choice = mapper.createObjectNode();
+                choice.set("delta", deltaNode);
+                root.putArray("choices").add(choice);
+                stream.append("data: ").append(mapper.writeValueAsString(root)).append("\n\n");
+            }
+            stream.append("data: [DONE]\n\n");
+            return TrackingResponse.sse(stream.toString());
+        } catch (IOException exception) {
+            throw new IllegalStateException(exception);
+        }
+    }
+
     private void assertResourceFailure(IOException cause, String code, HttpStatus status) {
         RestTemplate failingClient = mock(RestTemplate.class);
         given(failingClient.postForEntity(anyString(), any(), eq(OpenAiCompatibleChatService.ChatCompletionResponse.class)))
@@ -769,6 +1058,46 @@ class OpenAiCompatibleChatServiceTests {
         }
     }
 
+    private static class StructuredRecordingObserver<T>
+            implements ChatStreamObserver<StructuredChatResponse<T>> {
+        protected final List<Integer> attempts = new ArrayList<>();
+        protected final List<ChatStreamChunk> deltas = new ArrayList<>();
+        protected final List<AiStreamError> errors = new ArrayList<>();
+        protected volatile StreamCancellation cancellation;
+        protected volatile StructuredChatResponse<T> completed;
+
+        @Override
+        public void onSubscribe(StreamCancellation cancellation) {
+            this.cancellation = cancellation;
+        }
+
+        @Override
+        public void onAttemptStart(int attempt) {
+            attempts.add(attempt);
+        }
+
+        @Override
+        public void onDelta(ChatStreamChunk chunk) {
+            deltas.add(chunk);
+        }
+
+        @Override
+        public void onComplete(StructuredChatResponse<T> response) {
+            completed = response;
+        }
+
+        @Override
+        public void onError(AiStreamError error) {
+            errors.add(error);
+        }
+
+        private List<String> deltaContents() {
+            List<String> contents = new ArrayList<>();
+            for (ChatStreamChunk delta : deltas) contents.add(delta.getContent());
+            return contents;
+        }
+    }
+
     private ChatStreamObserver<ChatResponse> cancellingObserver(
             AtomicReference<StreamCancellation> handle, List<AiStreamError> errors,
             boolean cancelOnAttemptStart) {
@@ -809,6 +1138,26 @@ class OpenAiCompatibleChatServiceTests {
         @Override
         public ClientHttpRequest createRequest(URI uri, HttpMethod httpMethod) {
             request = new TrackingRequest(uri, httpMethod, response);
+            return request;
+        }
+    }
+
+    private static final class SequencedTrackingExchange implements ClientHttpRequestFactory {
+        private final List<TrackingResponse> responses;
+        private final List<TrackingRequest> requests = new ArrayList<>();
+
+        private SequencedTrackingExchange(TrackingResponse... responses) {
+            this.responses = Arrays.asList(responses);
+        }
+
+        @Override
+        public ClientHttpRequest createRequest(URI uri, HttpMethod httpMethod) {
+            if (requests.size() >= responses.size()) {
+                throw new AssertionError("unexpected extra structured stream request");
+            }
+            TrackingRequest request = new TrackingRequest(
+                    uri, httpMethod, responses.get(requests.size()));
+            requests.add(request);
             return request;
         }
     }
@@ -1071,6 +1420,13 @@ class OpenAiCompatibleChatServiceTests {
     }
 
     public static class Result {
+        private String value;
+        public String getValue() { return value; }
+        public void setValue(String value) { this.value = value; }
+    }
+
+    public static class PatternResult {
+        @Pattern(regexp = "ok")
         private String value;
         public String getValue() { return value; }
         public void setValue(String value) { this.value = value; }
