@@ -4,6 +4,9 @@ import com.jyong.ai.streaming.ChatStreamObserver;
 import com.jyong.ai.streaming.StreamCancellation;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Method;
+import java.util.Arrays;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
@@ -48,14 +51,21 @@ class ChatStreamProtocolModelTests {
         observer.onComplete("完整响应");
         observer.onError(error);
         observer.onSubscribe(cancellation);
-        observer.cancelled = true;
 
         assertThat(observer.attempt).isEqualTo(1);
         assertThat(observer.chunk).isSameAs(chunk);
         assertThat(observer.response).isEqualTo("完整响应");
         assertThat(observer.error).isSameAs(error);
         assertThat(observer.cancellation).isSameAs(cancellation);
-        assertThat(observer.isCancelled()).isTrue();
+    }
+
+    @Test
+    void requiresObserversToReceiveTheCancellationHandle() throws Exception {
+        Method onSubscribe = ChatStreamObserver.class.getMethod("onSubscribe", StreamCancellation.class);
+
+        assertThat(onSubscribe.isDefault()).isFalse();
+        assertThat(Arrays.stream(ChatStreamObserver.class.getMethods())
+                .map(Method::getName)).doesNotContain("isCancelled");
     }
 
     private static class RecordingObserver implements ChatStreamObserver<String> {
@@ -64,7 +74,6 @@ class ChatStreamProtocolModelTests {
         private String response;
         private AiStreamError error;
         private StreamCancellation cancellation;
-        private boolean cancelled;
 
         @Override
         public void onAttemptStart(int attempt) {
@@ -91,9 +100,5 @@ class ChatStreamProtocolModelTests {
             this.cancellation = cancellation;
         }
 
-        @Override
-        public boolean isCancelled() {
-            return cancelled;
-        }
     }
 }

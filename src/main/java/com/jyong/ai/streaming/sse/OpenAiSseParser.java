@@ -14,7 +14,8 @@ import java.util.function.Consumer;
  * 逐帧读取 UTF-8 Server-Sent Events 的通用解析器。
  *
  * <p>类名保留 OpenAI-compatible 调用场景的语义，但实现仅识别 SSE 行和 {@code [DONE]} 终止标记；
- * JSON 解码与上游错误对象识别由调用方负责。方法始终关闭传入流，避免取消、回调异常和提前 EOF 时泄漏连接。</p>
+ * JSON 解码与上游错误对象识别由调用方负责。方法始终关闭传入流，避免取消、回调异常和提前 EOF 时泄漏连接。
+ * 线程中断只在读取前和事件边界被检查；解除阻塞读取必须调用 {@link StreamCancellation#cancel()}。</p>
  */
 public final class OpenAiSseParser {
 

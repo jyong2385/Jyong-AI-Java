@@ -48,10 +48,13 @@ void chatStream(
 `ChatStreamObserver<T>` 提供以下回调：
 
 - `onAttemptStart(int attempt)`：开始一次请求；结构化重试时通知调用方清除上一轮未验证片段；
+- `onSubscribe(StreamCancellation cancellation)`：服务在读取上游前交付的必实现回调；调用方保存句柄，并在取消路径调用 `cancel()`；
 - `onDelta(ChatStreamChunk chunk)`：收到增量文本，包含 `content`、`provider`、`model` 和 `attempt`；
 - `onComplete(T response)`：输出完成。`T` 与对应非流式方法的返回类型完全一致；
 - `onError(AiStreamError error)`：返回稳定错误码和安全消息，不携带上游原文、密钥或堆栈；
-- `isCancelled()`：调用方已取消时返回 `true`，服务停止读取并关闭上游连接。
+
+`StreamCancellation` 是唯一保证可并发关闭阻塞上游读取的即时取消机制。控制器收到 completion、timeout 或 error 时必须调用
+`cancel()`；其他调用方也必须在不再消费流时调用它。
 
 接口默认实现返回“不支持流式输出”的稳定错误，便于其他供应商逐步实现。Mock 实现同步发送一段 delta 和一个完整结果，用于本地联调。
 
@@ -76,7 +79,7 @@ OpenAI-compatible 流式请求沿用 `/v1/chat/completions`，请求中的模型
 - 空 delta 或仅包含角色信息的事件不发送内容；
 - HTTP 200 中的上游错误对象映射为安全异常；
 - 流提前结束且未收到 `[DONE]` 时视为无效响应；
-- 客户端取消、回调发送失败或线程中断时立即停止并关闭响应流。
+- 客户端取消或回调发送失败时调用 `StreamCancellation.cancel()`，立即关闭响应流；线程中断只在读取前和事件边界作为辅助停止检查，不能单独解除阻塞读取。
 
 解析器和协议模型放在 `src/main`，测试目录只负责调用和构造输入流。
 
@@ -138,8 +141,9 @@ SSE 事件中的错误已经写入 HTTP 200 响应流，因此不能再修改 HT
 - 流式调用使用独立的 `stream-read-timeout-ms`，默认 300000 毫秒，含义为上游连续无数据的读取超时；
 - REST SSE 使用 `sse-timeout-ms`，默认 0 表示由客户端取消或上游结束控制生命周期；
 - 使用有界 `ThreadPoolTaskExecutor`，线程数和队列容量均可配置；拒绝新任务时发送安全的 `STREAM_CAPACITY_EXCEEDED` 错误；
-- `SseEmitter` 的 completion、timeout 和 error 回调统一设置取消标记；
+- `SseEmitter` 的 completion、timeout 和 error 回调统一调用 `StreamCancellation.cancel()`；
 - 上游响应、输入流和读取器必须使用可关闭资源，所有成功、失败和取消路径均释放连接；
+- 不引入轮询监控线程；线程中断仅在非阻塞的读取前和事件边界停止，阻塞读取必须依赖取消句柄关闭当前资源；
 - 空闲读取超时仍映射为 `UPSTREAM_TIMEOUT`，其他网络和 HTTP 错误沿用现有错误分类。
 
 ## 9. 代码边界
@@ -197,7 +201,7 @@ SSE 事件中的错误已经写入 HTTP 200 响应流，因此不能再修改 HT
 - 文本最终内容与全部 delta 拼接一致；
 - 结构化数据只在完整验证后通过 `onComplete` 交付；
 - 结构化重试不会把上一尝试的无效片段误认为最终数据；
-- 客户端断开后停止上游读取并释放资源；
+- 控制器在客户端断开、完成、超时或错误时调用取消句柄，停止上游读取并释放资源；
 - 不泄露模型错误原文、密钥或内部异常；
 - 原有接口和全部回归测试保持通过；
 - 代码、功能说明、项目导航、测试夹具、测试报告和实施计划完成归档。
