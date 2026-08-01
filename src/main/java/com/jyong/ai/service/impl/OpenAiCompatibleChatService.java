@@ -39,12 +39,16 @@ import org.springframework.web.client.RestTemplate;
 import java.util.Collections;
 import java.util.List;
 import java.net.SocketTimeoutException;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 @Service
 @ConditionalOnProperty(name = "ai.provider", havingValue = "openai-compatible")
 public class OpenAiCompatibleChatService implements AiChatService {
+
+    private static final int MAX_NON_SSE_RESPONSE_BYTES = 64 * 1024;
 
     private final RestTemplate restTemplate;
     private final RestTemplate streamingRestTemplate;
@@ -92,16 +96,22 @@ public class OpenAiCompatibleChatService implements AiChatService {
                 return;
             }
             observer.onAttemptStart(1);
+            if (cancellation.isCancelled()) {
+                notifyError(observer, cancellation, terminalStarted, "CANCELLED", "请求已取消");
+                return;
+            }
             StringBuilder content = new StringBuilder();
             Boolean done = streamingRestTemplate.execute(endpoint(), HttpMethod.POST, request -> {
+                if (cancellation.isCancelled()) {
+                    throw failure("CANCELLED", "请求已取消", HttpStatus.BAD_GATEWAY, null);
+                }
                 request.getHeaders().setContentType(MediaType.APPLICATION_JSON);
                 request.getHeaders().setAccept(Collections.singletonList(MediaType.TEXT_EVENT_STREAM));
                 request.getHeaders().setBearerAuth(config.getApiKey());
                 ChatCompletionRequest payload = new ChatCompletionRequest(config.getModel(),
                         Collections.singletonList(new Message("user", message)), null, true);
                 objectMapper.writeValue(request.getBody(), payload);
-            }, response -> sseParser.parse(response.getBody(), event ->
-                    consumeTextDelta(event.getData(), content, observer, cancellation), cancellation));
+            }, response -> extractTextStream(response, content, observer, cancellation));
 
             if (cancellation.isCancelled()) {
                 notifyError(observer, cancellation, terminalStarted, "CANCELLED", "请求已取消");
@@ -233,18 +243,32 @@ public class OpenAiCompatibleChatService implements AiChatService {
             throw failure("UPSTREAM_INVALID_RESPONSE", "AI 服务返回了无效响应",
                     HttpStatus.BAD_GATEWAY, exception);
         }
-        if (root == null || root.isNull()) {
-            throw failure("UPSTREAM_INVALID_RESPONSE", "AI 服务返回了无效响应",
-                    HttpStatus.BAD_GATEWAY, null);
+        if (root == null || !root.isObject()) {
+            throw invalidStreamResponse(null);
         }
         if (root.hasNonNull("error")) {
             throw failure("UPSTREAM_ERROR", "AI 服务调用失败", HttpStatus.BAD_GATEWAY, null);
         }
         JsonNode choices = root.get("choices");
-        JsonNode delta = choices == null || !choices.isArray() || choices.size() == 0
-                ? null : choices.get(0).get("delta");
-        JsonNode deltaContent = delta == null || delta.isNull() ? null : delta.get("content");
-        if (deltaContent == null || !deltaContent.isTextual() || deltaContent.textValue().isEmpty()) {
+        if (choices == null || !choices.isArray() || choices.size() == 0) {
+            throw invalidStreamResponse(null);
+        }
+        JsonNode firstChoice = choices.get(0);
+        if (firstChoice == null || !firstChoice.isObject()) {
+            throw invalidStreamResponse(null);
+        }
+        JsonNode delta = firstChoice.get("delta");
+        if (delta == null || !delta.isObject()) {
+            throw invalidStreamResponse(null);
+        }
+        JsonNode deltaContent = delta.get("content");
+        if (deltaContent == null || deltaContent.isNull()) {
+            return;
+        }
+        if (!deltaContent.isTextual()) {
+            throw invalidStreamResponse(null);
+        }
+        if (deltaContent.textValue().isEmpty()) {
             return;
         }
         String value = deltaContent.textValue();
@@ -252,6 +276,56 @@ public class OpenAiCompatibleChatService implements AiChatService {
         observer.onDelta(new ChatStreamChunk(value, "openai-compatible", config.getModel(), 1));
         if (cancellation.isCancelled()) {
             throw failure("CANCELLED", "请求已取消", HttpStatus.BAD_GATEWAY, null);
+        }
+    }
+
+    private AiServiceException invalidStreamResponse(Throwable cause) {
+        return failure("UPSTREAM_INVALID_RESPONSE", "AI 服务返回了无效响应",
+                HttpStatus.BAD_GATEWAY, cause);
+    }
+
+    private boolean extractTextStream(org.springframework.http.client.ClientHttpResponse response,
+                                      StringBuilder content,
+                                      ChatStreamObserver<ChatResponse> observer,
+                                      StreamCancellation cancellation) throws IOException {
+        MediaType contentType = response.getHeaders().getContentType();
+        if (contentType == null || !MediaType.TEXT_EVENT_STREAM.isCompatibleWith(contentType)) {
+            rejectNonSseResponse(response.getBody(), cancellation);
+        }
+        return sseParser.parse(response.getBody(), event ->
+                consumeTextDelta(event.getData(), content, observer, cancellation), cancellation);
+    }
+
+    private void rejectNonSseResponse(InputStream input, StreamCancellation cancellation) throws IOException {
+        if (input == null) {
+            throw invalidStreamResponse(null);
+        }
+        cancellation.register(input);
+        try (InputStream body = input; ByteArrayOutputStream buffer = new ByteArrayOutputStream()) {
+            byte[] bytes = new byte[4096];
+            int read;
+            while ((read = body.read(bytes, 0, Math.min(bytes.length,
+                    MAX_NON_SSE_RESPONSE_BYTES + 1 - buffer.size()))) != -1) {
+                if (buffer.size() + read > MAX_NON_SSE_RESPONSE_BYTES) {
+                    throw failure("UPSTREAM_INVALID_RESPONSE", "AI 服务返回了无效响应",
+                            HttpStatus.BAD_GATEWAY, null);
+                }
+                buffer.write(bytes, 0, read);
+            }
+            JsonNode root;
+            try {
+                root = objectMapper.readTree(buffer.toByteArray());
+            } catch (IOException exception) {
+                throw failure("UPSTREAM_INVALID_RESPONSE", "AI 服务返回了无效响应",
+                        HttpStatus.BAD_GATEWAY, exception);
+            }
+            if (root != null && root.isObject() && root.hasNonNull("error")) {
+                throw failure("UPSTREAM_ERROR", "AI 服务调用失败", HttpStatus.BAD_GATEWAY, null);
+            }
+            throw failure("UPSTREAM_INVALID_RESPONSE", "AI 服务返回了无效响应",
+                    HttpStatus.BAD_GATEWAY, null);
+        } finally {
+            cancellation.unregister(input);
         }
     }
 

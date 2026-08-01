@@ -19,6 +19,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpHeaders;
@@ -48,6 +51,8 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 import javax.validation.Validation;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -169,6 +174,56 @@ class OpenAiCompatibleChatServiceTests {
         assertThat(response.body.closed).isTrue();
     }
 
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("malformedDeltaEvents")
+    void rejectsMalformedDeltaShapeAfterValidContent(String description, String malformedEvent) {
+        TrackingResponse response = TrackingResponse.sse(
+                "data: {\"choices\":[{\"delta\":{\"content\":\"valid\"}}]}\n\n"
+                        + "data: " + malformedEvent + "\n\n"
+                        + "data: [DONE]\n\n");
+
+        RecordingObserver observer = stream(response);
+
+        assertThat(observer.deltaContents()).containsExactly("valid");
+        assertSingleError(observer, "UPSTREAM_INVALID_RESPONSE", "AI 服务返回了无效响应");
+        assertThat(response.closed).isTrue();
+        assertThat(response.body.closed).isTrue();
+    }
+
+    @Test
+    void acceptsMissingNullAndEmptyContentAsEmptyDeltasWhenOtherContentExists() {
+        TrackingResponse response = TrackingResponse.sse(
+                "data: {\"choices\":[{\"delta\":{\"content\":\"valid\"}}]}\n\n"
+                        + "data: {\"choices\":[{\"delta\":{}}]}\n\n"
+                        + "data: {\"choices\":[{\"delta\":{\"content\":null}}]}\n\n"
+                        + "data: {\"choices\":[{\"delta\":{\"content\":\"\"}}]}\n\n"
+                        + "data: [DONE]\n\n");
+
+        RecordingObserver observer = stream(response);
+
+        assertThat(observer.errors).isEmpty();
+        assertThat(observer.deltaContents()).containsExactly("valid");
+        assertThat(observer.completed.getContent()).isEqualTo("valid");
+    }
+
+    private static Stream<Arguments> malformedDeltaEvents() {
+        return Stream.of(
+                Arguments.of("root array", "[]"),
+                Arguments.of("root scalar", "\"scalar\""),
+                Arguments.of("missing choices", "{}"),
+                Arguments.of("choices object", "{\"choices\":{}}"),
+                Arguments.of("empty choices", "{\"choices\":[]}"),
+                Arguments.of("null first choice", "{\"choices\":[null]}"),
+                Arguments.of("scalar first choice", "{\"choices\":[1]}"),
+                Arguments.of("missing delta", "{\"choices\":[{}]}"),
+                Arguments.of("null delta", "{\"choices\":[{\"delta\":null}]}"),
+                Arguments.of("scalar delta", "{\"choices\":[{\"delta\":1}]}"),
+                Arguments.of("numeric content", "{\"choices\":[{\"delta\":{\"content\":1}}]}"),
+                Arguments.of("object content", "{\"choices\":[{\"delta\":{\"content\":{}}}]}"),
+                Arguments.of("array content", "{\"choices\":[{\"delta\":{\"content\":[]}}]}")
+        );
+    }
+
     @Test
     void mapsHttpAndUpstreamErrorObjectsWithoutLeakingDetails() {
         TrackingResponse unauthorized = TrackingResponse.http(
@@ -193,6 +248,43 @@ class OpenAiCompatibleChatServiceTests {
         assertThat(errorObserver.errors.get(0).getMessage()).doesNotContain("private model detail");
         assertThat(errorObject.closed).isTrue();
         assertThat(errorObject.body.closed).isTrue();
+    }
+
+    @Test
+    void mapsJsonErrorObjectFromNonSseHttp200AndClosesResources() {
+        TrackingResponse response = TrackingResponse.http(HttpStatus.OK,
+                "{\"error\":{\"type\":\"server_error\",\"message\":\"private JSON detail\"}}");
+
+        RecordingObserver observer = stream(response);
+
+        assertSingleError(observer, "UPSTREAM_ERROR", "AI 服务调用失败");
+        assertThat(observer.errors.get(0).getMessage()).doesNotContain("private JSON detail");
+        assertThat(response.closed).isTrue();
+        assertThat(response.body.closed).isTrue();
+    }
+
+    @Test
+    void stopsReadingOversizedNonSseBodyAtTheConfiguredSafetyBoundary() {
+        byte[] oversized = new byte[100 * 1024];
+        CountingInputStream input = new CountingInputStream(oversized);
+        TrackingResponse response = TrackingResponse.json(input);
+
+        RecordingObserver observer = stream(response);
+
+        assertSingleError(observer, "UPSTREAM_INVALID_RESPONSE", "AI 服务返回了无效响应");
+        assertThat(input.bytesRead.get()).isLessThanOrEqualTo(64 * 1024 + 1);
+        assertThat(input.closed.get()).isTrue();
+        assertThat(response.closed).isTrue();
+    }
+
+    @Test
+    void treatsMissingNonSseBodyAsInvalidResponse() {
+        TrackingResponse response = TrackingResponse.emptyJson();
+
+        RecordingObserver observer = stream(response);
+
+        assertSingleError(observer, "UPSTREAM_INVALID_RESPONSE", "AI 服务返回了无效响应");
+        assertThat(response.closed).isTrue();
     }
 
     @Test
@@ -243,6 +335,37 @@ class OpenAiCompatibleChatServiceTests {
         } finally {
             executor.shutdownNow();
         }
+    }
+
+    @Test
+    void cancellationFromAttemptStartDoesNotCreateAnUpstreamRequest() {
+        TrackingExchange exchange = new TrackingExchange(TrackingResponse.sse("data: [DONE]\n\n"));
+        OpenAiCompatibleChatService streamingService = createService(restTemplate,
+                new RestTemplate(exchange), properties);
+        AtomicReference<StreamCancellation> handle = new AtomicReference<>();
+        List<AiStreamError> errors = new ArrayList<>();
+        ChatStreamObserver<ChatResponse> observer = cancellingObserver(handle, errors, true);
+
+        streamingService.chatStream("hello", observer);
+
+        assertThat(exchange.request).isNull();
+        assertThat(errors).extracting(AiStreamError::getCode).containsExactly("CANCELLED");
+    }
+
+    @Test
+    void cancellationBeforeRequestCallbackDoesNotWriteOrExecuteTheRequest() {
+        AtomicReference<StreamCancellation> handle = new AtomicReference<>();
+        List<AiStreamError> errors = new ArrayList<>();
+        CancelBeforeCallbackExchange exchange = new CancelBeforeCallbackExchange(
+                TrackingResponse.sse("data: [DONE]\n\n"), handle);
+        OpenAiCompatibleChatService streamingService = createService(restTemplate,
+                new RestTemplate(exchange), properties);
+
+        streamingService.chatStream("hello", cancellingObserver(handle, errors, false));
+
+        assertThat(exchange.request.body.size()).isZero();
+        assertThat(exchange.request.executed).isFalse();
+        assertThat(errors).extracting(AiStreamError::getCode).containsExactly("CANCELLED");
     }
 
     @Test
@@ -552,6 +675,35 @@ class OpenAiCompatibleChatServiceTests {
         }
     }
 
+    private ChatStreamObserver<ChatResponse> cancellingObserver(
+            AtomicReference<StreamCancellation> handle, List<AiStreamError> errors,
+            boolean cancelOnAttemptStart) {
+        return new ChatStreamObserver<ChatResponse>() {
+            @Override
+            public void onSubscribe(StreamCancellation cancellation) {
+                handle.set(cancellation);
+            }
+
+            @Override
+            public void onAttemptStart(int attempt) {
+                if (cancelOnAttemptStart) {
+                    handle.get().cancel();
+                }
+            }
+
+            @Override
+            public void onDelta(ChatStreamChunk chunk) { }
+
+            @Override
+            public void onComplete(ChatResponse response) { }
+
+            @Override
+            public void onError(AiStreamError error) {
+                errors.add(error);
+            }
+        };
+    }
+
     private static final class TrackingExchange implements ClientHttpRequestFactory {
         private final TrackingResponse response;
         private TrackingRequest request;
@@ -573,6 +725,7 @@ class OpenAiCompatibleChatServiceTests {
         private final TrackingResponse response;
         private final HttpHeaders headers = new HttpHeaders();
         private final ByteArrayOutputStream body = new ByteArrayOutputStream();
+        private volatile boolean executed;
 
         private TrackingRequest(URI uri, HttpMethod method, TrackingResponse response) {
             this.uri = uri;
@@ -607,7 +760,27 @@ class OpenAiCompatibleChatServiceTests {
 
         @Override
         public ClientHttpResponse execute() {
+            executed = true;
             return response;
+        }
+    }
+
+    private static final class CancelBeforeCallbackExchange implements ClientHttpRequestFactory {
+        private final TrackingResponse response;
+        private final AtomicReference<StreamCancellation> handle;
+        private TrackingRequest request;
+
+        private CancelBeforeCallbackExchange(TrackingResponse response,
+                                             AtomicReference<StreamCancellation> handle) {
+            this.response = response;
+            this.handle = handle;
+        }
+
+        @Override
+        public ClientHttpRequest createRequest(URI uri, HttpMethod httpMethod) {
+            request = new TrackingRequest(uri, httpMethod, response);
+            handle.get().cancel();
+            return request;
         }
     }
 
@@ -639,6 +812,14 @@ class OpenAiCompatibleChatServiceTests {
             return new TrackingResponse(HttpStatus.OK, input, null, MediaType.TEXT_EVENT_STREAM);
         }
 
+        private static TrackingResponse json(CountingInputStream input) {
+            return new TrackingResponse(HttpStatus.OK, input, null, MediaType.APPLICATION_JSON);
+        }
+
+        private static TrackingResponse emptyJson() {
+            return new TrackingResponse(HttpStatus.OK, null, null, MediaType.APPLICATION_JSON);
+        }
+
         private static TrackingResponse http(HttpStatus status, String content) {
             TrackingInputStream input = new TrackingInputStream(content.getBytes(StandardCharsets.UTF_8));
             return new TrackingResponse(status, input, input, MediaType.APPLICATION_JSON);
@@ -662,6 +843,9 @@ class OpenAiCompatibleChatServiceTests {
         @Override
         public void close() {
             closed = true;
+            if (input == null) {
+                return;
+            }
             try {
                 input.close();
             } catch (IOException ignored) {
@@ -737,6 +921,30 @@ class OpenAiCompatibleChatServiceTests {
         @Override
         public void close() {
             closed.set(true);
+        }
+    }
+
+    private static final class CountingInputStream extends ByteArrayInputStream {
+        private final AtomicInteger bytesRead = new AtomicInteger();
+        private final AtomicBoolean closed = new AtomicBoolean(false);
+
+        private CountingInputStream(byte[] bytes) {
+            super(bytes);
+        }
+
+        @Override
+        public synchronized int read(byte[] bytes, int offset, int length) {
+            int read = super.read(bytes, offset, length);
+            if (read > 0) {
+                bytesRead.addAndGet(read);
+            }
+            return read;
+        }
+
+        @Override
+        public void close() throws IOException {
+            closed.set(true);
+            super.close();
         }
     }
 

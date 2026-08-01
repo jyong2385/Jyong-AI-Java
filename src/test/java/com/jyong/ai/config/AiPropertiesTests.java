@@ -1,12 +1,19 @@
 package com.jyong.ai.config;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.web.client.RestTemplateBuilder;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.web.client.RestTemplate;
+
+import java.time.Duration;
 
 import com.jyong.ai.structured.model.StructuredResponseFormat;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
 class AiPropertiesTests {
 
@@ -61,6 +68,35 @@ class AiPropertiesTests {
     void rejectsStructuredOutputAttemptsOutsideSafeRange() {
         contextRunner.withPropertyValues("ai.structured-output.max-attempts=6")
                 .run(context -> assertThat(context).hasFailed());
+    }
+
+    @Test
+    void configuresNormalAndStreamingClientsWithSharedConnectButDistinctReadTimeouts() {
+        AiProperties properties = new AiProperties();
+        properties.getOpenaiCompatible().setConnectTimeoutMs(111);
+        properties.getOpenaiCompatible().setReadTimeoutMs(222);
+        properties.getOpenaiCompatible().setStreamReadTimeoutMs(333);
+        RestTemplate normal = new RestTemplate();
+        RestTemplate streaming = new RestTemplate();
+        RestTemplateBuilder normalBuilder = builderReturning(normal);
+        RestTemplateBuilder streamingBuilder = builderReturning(streaming);
+        RestTemplateConfig config = new RestTemplateConfig();
+
+        assertThat(config.aiRestTemplate(normalBuilder, properties)).isSameAs(normal);
+        assertThat(config.aiStreamingRestTemplate(streamingBuilder, properties)).isSameAs(streaming);
+
+        verify(normalBuilder).setConnectTimeout(Duration.ofMillis(111));
+        verify(streamingBuilder).setConnectTimeout(Duration.ofMillis(111));
+        verify(normalBuilder).setReadTimeout(Duration.ofMillis(222));
+        verify(streamingBuilder).setReadTimeout(Duration.ofMillis(333));
+    }
+
+    private RestTemplateBuilder builderReturning(RestTemplate client) {
+        RestTemplateBuilder builder = mock(RestTemplateBuilder.class);
+        given(builder.setConnectTimeout(org.mockito.ArgumentMatchers.any(Duration.class))).willReturn(builder);
+        given(builder.setReadTimeout(org.mockito.ArgumentMatchers.any(Duration.class))).willReturn(builder);
+        given(builder.build()).willReturn(client);
+        return builder;
     }
 
     @org.springframework.boot.test.context.TestConfiguration(proxyBeanMethods = false)
