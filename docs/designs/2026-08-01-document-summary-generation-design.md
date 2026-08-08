@@ -92,7 +92,7 @@ Service 层检查树语义：
 
 提示词保存为：
 
-`src/main/resources/prompts/document-summary/document-summary-prompt.txt`
+`src/main/resources/prompts/document-summary/document-summary-prompt.md`
 
 优化重点：
 

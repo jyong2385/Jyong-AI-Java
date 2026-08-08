@@ -122,7 +122,7 @@
 
 同步更新：
 
-- `src/main/resources/prompts/document-summary/document-summary-prompt.txt`；
+- `src/main/resources/prompts/document-summary/document-summary-prompt.md`；
 - `src/test/resources/test-data/document-summary/` 下的测试数据；
 - `README.md`；
 - `docs/PROJECT_STRUCTURE.md`；

@@ -59,5 +59,5 @@
 
 - [文档摘要生成设计](../designs/2026-08-01-document-summary-generation-design.md)
 - [部分结果合并设计](../designs/2026-08-01-document-summary-partial-merge-design.md)
-- [正式提示词模板](../../src/main/resources/prompts/document-summary/document-summary-prompt.txt)
+- [正式提示词模板](../../src/main/resources/prompts/document-summary/document-summary-prompt.md)
 - [项目结构导航](../PROJECT_STRUCTURE.md)

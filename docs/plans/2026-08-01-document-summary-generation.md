@@ -49,7 +49,7 @@
 ### Task 2: Optimized Prompt Template and Dedicated Fixtures
 
 **Files:**
-- Create: `src/main/resources/prompts/document-summary/document-summary-prompt.txt`
+- Create: `src/main/resources/prompts/document-summary/document-summary-prompt.md`
 - Create: `src/main/java/com/jyong/ai/document/prompt/PromptTemplateLoader.java`
 - Create: `src/test/resources/test-data/document-summary/request.json`
 - Create: `src/test/resources/test-data/document-summary/model-response.json`

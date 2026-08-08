@@ -55,7 +55,7 @@ public DocumentSummaryResponse merge(
 
 **文件：**
 
-- 修改：`src/main/resources/prompts/document-summary/document-summary-prompt.txt`
+- 修改：`src/main/resources/prompts/document-summary/document-summary-prompt.md`
 - 修改：`src/test/java/com/jyong/ai/document/prompt/PromptTemplateLoaderTests.java`
 
 **输出 Schema：**

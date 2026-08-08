@@ -153,7 +153,7 @@ DocumentSummaryController
 | 路径 | 作用 |
 |---|---|
 | `src/main/resources/application.yml` | 可提交的安全默认配置，不保存真实密钥。 |
-| `src/main/resources/prompts/document-summary/document-summary-prompt.txt` | 文档摘要正式提示词模板。 |
+| `src/main/resources/prompts/document-summary/document-summary-prompt.md` | 文档摘要正式提示词模板。 |
 
 ## 4. 测试目录
 

@@ -9,7 +9,7 @@ import java.nio.charset.StandardCharsets;
 
 @Component
 public class PromptTemplateLoader {
-    private static final String PATH = "prompts/document-summary/document-summary-prompt.txt";
+    private static final String PATH = "prompts/document-summary/document-summary-prompt.md";
     private static final String PLACEHOLDER = "{{DOCUMENT_SUMMARY_INPUT_JSON}}";
 
     public String renderDocumentSummaryPrompt(String inputJson) {

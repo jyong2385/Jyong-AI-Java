@@ -6,6 +6,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class PromptTemplateLoaderTests {
     @Test
+    void storesDocumentSummaryPromptAsMarkdownResource() {
+        ClassLoader classLoader = PromptTemplateLoaderTests.class.getClassLoader();
+
+        assertThat(classLoader.getResource(
+                "prompts/document-summary/document-summary-prompt.md")).isNotNull();
+        assertThat(classLoader.getResource(
+                "prompts/document-summary/document-summary-prompt.txt")).isNull();
+    }
+
+    @Test
     void rendersOptimizedPromptWithExactlyOneInput() {
         String input = "{\"sentinel\":\"值\"}";
         String prompt = new PromptTemplateLoader().renderDocumentSummaryPrompt(input);
