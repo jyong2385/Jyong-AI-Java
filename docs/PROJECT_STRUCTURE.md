@@ -148,6 +148,21 @@ DocumentSummaryController
 | `exception/AiServiceException.java` | 上游鉴权、超时、网络和 HTTP 错误，携带稳定错误码和 HTTP 状态。 |
 | `exception/GlobalExceptionHandler.java` | 将参数、上游、结构化输出和摘要领域异常转换成安全 REST 响应。 |
 
+### 2.7 向量化限流能力
+
+目录：`src/main/java/com/jyong/ai/embedding`。
+
+| 文件 | 作用 |
+|---|---|
+| `embedding/EmbeddingClient.java` | 真实向量化模型客户端端口，按切片批次调用。 |
+| `embedding/EmbeddingRateLimiter.java` | 统一限流接口，限制请求速率和在途并发。 |
+| `embedding/InMemoryEmbeddingRateLimiter.java` | 基于 JVM 内存的 Semaphore + 单调时间间隔限流实现。 |
+| `embedding/RateLimitedEmbeddingClient.java` | 批量切片、共享限流和有限退避重试包装器。 |
+| `embedding/EmbeddingRateLimitException.java` | 限流等待超时异常。 |
+| `embedding/EmbeddingTransientException.java` | 标记可安全有限重试的模型临时异常。 |
+| `config/EmbeddingRateLimitProperties.java` | 绑定 `ai.embedding.rate-limit` 配置并校验边界。 |
+| `config/EmbeddingRateLimitConfig.java` | 创建应用级共享本地限流器 Bean。 |
+
 ## 3. 主资源目录
 
 | 路径 | 作用 |
