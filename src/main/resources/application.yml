@@ -22,6 +22,6 @@ ai:
       max-concurrent-requests: ${AI_EMBEDDING_MAX_CONCURRENT_REQUESTS:2}
       acquire-timeout: ${AI_EMBEDDING_ACQUIRE_TIMEOUT:30s}
       max-attempts: ${AI_EMBEDDING_MAX_ATTEMPTS:3}
-      initial-backoff: ${AI_EMBEDDING_INITIAL_BACKOFF:200ms}
-      max-backoff: ${AI_EMBEDDING_MAX_BACKOFF:5s}
+      initial-backoff: ${AI_EMBEDDING_INITIAL_BACKOFF:3s}
+      max-backoff: ${AI_EMBEDDING_MAX_BACKOFF:30s}
       jitter-ratio: ${AI_EMBEDDING_JITTER_RATIO:0.2}

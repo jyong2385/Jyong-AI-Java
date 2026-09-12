@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**目标：** 为知识库切片向量化调用提供单机内存的统一 QPS、并发、批处理和有限重试保护。
+**目标：** 为知识库切片向量化调用提供单机内存的统一 QPS、并发、批处理和有限重试保护；对模型限流和 503 等临时故障采用延迟重试，避免瞬时失败直接中断文档处理。
 
 **架构：** 以 `EmbeddingClient` 作为真实模型客户端端口，由 `RateLimitedEmbeddingClient` 负责分批和重试，由 `InMemoryEmbeddingRateLimiter` 负责全局请求速率与在途并发。上层文档任务仍负责同时处理多少个文档，本组件不创建无限线程。
 
@@ -63,7 +63,14 @@
 - [x] 运行完整 Maven 测试、Java 8 字节码检查和 `git diff --check`。
 - [ ] 提交开发分支；完整验证后再合并 `main`。
 
+### 本次补充：临时限流与 503 延迟重试
+
+- [x] 将本地限流等待超时纳入批次重试，不直接把可恢复的限流失败抛给文档任务。
+- [x] 将默认首次退避调整为 3 秒，后续按指数递增并受最大退避限制。
+- [x] 保持参数错误、鉴权失败和其他不可重试异常不重试。
+- [x] 补充限流失败重试、退避配置和回归测试，并更新设计、功能和测试文档。
+
 ## 完成记录
 
-- 当前状态：实现与验证完成，待提交开发分支。
-- 验证结果：160/160 测试通过；Java 8 major version 52；`git diff --check` 通过。
+- 当前状态：临时错误延迟重试补充实现与验证完成，待提交开发分支。
+- 验证结果：162/162 测试通过；Java 8 major version 52；`git diff --check` 通过。

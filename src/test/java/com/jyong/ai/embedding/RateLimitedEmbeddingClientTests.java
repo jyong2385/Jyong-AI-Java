@@ -1,6 +1,9 @@
 package com.jyong.ai.embedding;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.client.HttpServerErrorException;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -57,6 +60,42 @@ class RateLimitedEmbeddingClientTests {
         assertThatThrownBy(() -> client.embedInBatches(Collections.singletonList("chunk"), 10))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThat(calls).hasValue(1);
+    }
+
+    @Test
+    void retriesServiceUnavailableResponse() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        RateLimitedEmbeddingClient<String> client = client(batch -> {
+            if (calls.incrementAndGet() == 1) {
+                throw HttpServerErrorException.create(HttpStatus.SERVICE_UNAVAILABLE,
+                        "服务暂时不可用", HttpHeaders.EMPTY, new byte[0], null);
+            }
+            return "ok";
+        }, 2);
+
+        assertThat(client.embedInBatches(Collections.singletonList("chunk"), 10))
+                .containsExactly("ok");
+        assertThat(calls).hasValue(2);
+    }
+
+    @Test
+    void retriesWhenLocalRateLimitWaitTimesOut() throws Exception {
+        AtomicInteger limiterCalls = new AtomicInteger();
+        EmbeddingRateLimiter limiter = new EmbeddingRateLimiter() {
+            @Override
+            public <T> T execute(java.util.concurrent.Callable<T> action) throws Exception {
+                if (limiterCalls.incrementAndGet() == 1) {
+                    throw new EmbeddingRateLimitException("等待超时");
+                }
+                return action.call();
+            }
+        };
+        RateLimitedEmbeddingClient<String> client = new RateLimitedEmbeddingClient<>(
+                batch -> "ok", limiter, 1, 2, Duration.ZERO, Duration.ZERO, 0D);
+
+        assertThat(client.embedInBatches(Collections.singletonList("chunk"), 10))
+                .containsExactly("ok");
+        assertThat(limiterCalls).hasValue(2);
     }
 
     @Test

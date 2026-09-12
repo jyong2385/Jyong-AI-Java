@@ -11,7 +11,7 @@
 ```java
 RateLimitedEmbeddingClient<VectorResult> client = new RateLimitedEmbeddingClient<>(
         modelClient, embeddingRateLimiter, properties.getBatchSize(), 3,
-        Duration.ofMillis(200), Duration.ofSeconds(5), 0.2D);
+        Duration.ofSeconds(3), Duration.ofSeconds(30), 0.2D);
 List<VectorResult> results = client.embedInBatches(chunks);
 ```
 
@@ -28,8 +28,8 @@ ai:
       max-concurrent-requests: 2
       acquire-timeout: 30s
       max-attempts: 3
-      initial-backoff: 200ms
-      max-backoff: 5s
+      initial-backoff: 3s
+      max-backoff: 30s
       jitter-ratio: 0.2
 ```
 
@@ -37,7 +37,7 @@ ai:
 
 ## 重试边界
 
-只有模型客户端明确抛出 `EmbeddingTransientException` 才会重试，适用于 429、超时和临时 5xx。参数错误、鉴权失败和数据错误直接失败。限流等待超时抛出 `EmbeddingRateLimitException`，由任务层决定稍后重试、暂停或将文档置为待处理。
+模型返回 429 或 503、限流器等待超时，以及模型客户端明确抛出的 `EmbeddingTransientException` 都会进入延迟重试。默认首次等待 3 秒，后续按指数退避，最多等待 30 秒；参数错误、鉴权失败和数据错误直接失败。达到最大尝试次数后才抛出最后一次异常。
 
 ## 单机限制
 

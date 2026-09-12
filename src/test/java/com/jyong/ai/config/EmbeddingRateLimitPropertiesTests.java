@@ -21,8 +21,8 @@ class EmbeddingRateLimitPropertiesTests {
             assertThat(properties.getMaxConcurrentRequests()).isEqualTo(2);
             assertThat(properties.getAcquireTimeout()).isEqualTo(java.time.Duration.ofSeconds(30));
             assertThat(properties.getMaxAttempts()).isEqualTo(3);
-            assertThat(properties.getInitialBackoff()).isEqualTo(java.time.Duration.ofMillis(200));
-            assertThat(properties.getMaxBackoff()).isEqualTo(java.time.Duration.ofSeconds(5));
+            assertThat(properties.getInitialBackoff()).isEqualTo(java.time.Duration.ofSeconds(3));
+            assertThat(properties.getMaxBackoff()).isEqualTo(java.time.Duration.ofSeconds(30));
             assertThat(properties.getJitterRatio()).isEqualTo(0.2D);
             assertThat(context.getBean(EmbeddingRateLimiter.class)).isNotNull();
         });

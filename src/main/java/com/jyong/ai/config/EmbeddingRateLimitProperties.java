@@ -27,8 +27,9 @@ public class EmbeddingRateLimitProperties {
     @Min(1)
     @Max(10)
     private int maxAttempts = 3;
-    private Duration initialBackoff = Duration.ofMillis(200);
-    private Duration maxBackoff = Duration.ofSeconds(5);
+    /** 模型被限流或返回 503 后，默认先等待 3 秒再发起下一次请求。 */
+    private Duration initialBackoff = Duration.ofSeconds(3);
+    private Duration maxBackoff = Duration.ofSeconds(30);
     @DecimalMin("0.0")
     @DecimalMax("1.0")
     private double jitterRatio = 0.2D;

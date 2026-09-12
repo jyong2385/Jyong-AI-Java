@@ -8,6 +8,8 @@ import java.util.Objects;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 
+import org.springframework.web.client.HttpStatusCodeException;
+
 /** 将切片批处理、统一限流和有限重试组合成一个可复用的向量化调用入口。 */
 public class RateLimitedEmbeddingClient<T> {
     private final EmbeddingClient<T> delegate;
@@ -78,13 +80,29 @@ public class RateLimitedEmbeddingClient<T> {
         for (int attempt = 1; ; attempt++) {
             try {
                 return limiter.execute(() -> delegate.embed(batch));
-            } catch (EmbeddingTransientException transientFailure) {
+            } catch (Exception failure) {
+                // 429/503 属于模型暂时不可用；本地限流等待超时同样允许稍后重试。
+                if (!isRetryable(failure)) {
+                    throw failure;
+                }
                 if (attempt >= maxAttempts) {
-                    throw transientFailure;
+                    throw failure;
                 }
                 sleep(backoffNanos(attempt));
             }
         }
+    }
+
+    private boolean isRetryable(Exception failure) {
+        if (failure instanceof EmbeddingTransientException
+                || failure instanceof EmbeddingRateLimitException) {
+            return true;
+        }
+        if (failure instanceof HttpStatusCodeException) {
+            int status = ((HttpStatusCodeException) failure).getRawStatusCode();
+            return status == 429 || status == 503;
+        }
+        return false;
     }
 
     private long backoffNanos(int attempt) {
