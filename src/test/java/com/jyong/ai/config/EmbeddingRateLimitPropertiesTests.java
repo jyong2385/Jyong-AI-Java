@@ -17,7 +17,9 @@ class EmbeddingRateLimitPropertiesTests {
         contextRunner.run(context -> {
             EmbeddingRateLimitProperties properties = context.getBean(EmbeddingRateLimitProperties.class);
             assertThat(properties.getBatchSize()).isEqualTo(10);
+            assertThat(properties.getMaxTokensPerBatch()).isEqualTo(7000L);
             assertThat(properties.getRequestsPerSecond()).isEqualTo(2D);
+            assertThat(properties.getTokensPerMinute()).isEqualTo(100000L);
             assertThat(properties.getMaxConcurrentRequests()).isEqualTo(2);
             assertThat(properties.getAcquireTimeout()).isEqualTo(java.time.Duration.ofSeconds(30));
             assertThat(properties.getMaxAttempts()).isEqualTo(3);
@@ -32,7 +34,9 @@ class EmbeddingRateLimitPropertiesTests {
     void bindsOverridesAndRejectsInvalidValues() {
         contextRunner.withPropertyValues(
                 "ai.embedding.rate-limit.batch-size=20",
+                "ai.embedding.rate-limit.max-tokens-per-batch=5000",
                 "ai.embedding.rate-limit.requests-per-second=4",
+                "ai.embedding.rate-limit.tokens-per-minute=80000",
                 "ai.embedding.rate-limit.max-concurrent-requests=3",
                 "ai.embedding.rate-limit.acquire-timeout=10s",
                 "ai.embedding.rate-limit.max-attempts=5",

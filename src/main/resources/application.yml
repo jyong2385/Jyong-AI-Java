@@ -18,7 +18,9 @@ ai:
   embedding:
     rate-limit:
       batch-size: ${AI_EMBEDDING_BATCH_SIZE:10}
+      max-tokens-per-batch: ${AI_EMBEDDING_MAX_TOKENS_PER_BATCH:7000}
       requests-per-second: ${AI_EMBEDDING_REQUESTS_PER_SECOND:2}
+      tokens-per-minute: ${AI_EMBEDDING_TOKENS_PER_MINUTE:100000}
       max-concurrent-requests: ${AI_EMBEDDING_MAX_CONCURRENT_REQUESTS:2}
       acquire-timeout: ${AI_EMBEDDING_ACQUIRE_TIMEOUT:30s}
       max-attempts: ${AI_EMBEDDING_MAX_ATTEMPTS:3}

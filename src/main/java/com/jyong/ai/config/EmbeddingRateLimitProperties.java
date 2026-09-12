@@ -17,9 +17,15 @@ public class EmbeddingRateLimitProperties {
     @Min(1)
     @Max(10000)
     private int batchSize = 10;
+    /** 单批 token 上限；具体模型接入方应按模型上下文窗口调整。 */
+    @Min(0)
+    private long maxTokensPerBatch = 7000L;
     @DecimalMin(value = "0.001")
     @DecimalMax(value = "10000")
     private double requestsPerSecond = 2D;
+    /** 每分钟 token 配额，0 表示不启用 TPM 限制。 */
+    @Min(0)
+    private long tokensPerMinute = 100000L;
     @Min(1)
     @Max(1000)
     private int maxConcurrentRequests = 2;
@@ -36,8 +42,12 @@ public class EmbeddingRateLimitProperties {
 
     public int getBatchSize() { return batchSize; }
     public void setBatchSize(int batchSize) { this.batchSize = batchSize; }
+    public long getMaxTokensPerBatch() { return maxTokensPerBatch; }
+    public void setMaxTokensPerBatch(long maxTokensPerBatch) { this.maxTokensPerBatch = maxTokensPerBatch; }
     public double getRequestsPerSecond() { return requestsPerSecond; }
     public void setRequestsPerSecond(double requestsPerSecond) { this.requestsPerSecond = requestsPerSecond; }
+    public long getTokensPerMinute() { return tokensPerMinute; }
+    public void setTokensPerMinute(long tokensPerMinute) { this.tokensPerMinute = tokensPerMinute; }
     public int getMaxConcurrentRequests() { return maxConcurrentRequests; }
     public void setMaxConcurrentRequests(int maxConcurrentRequests) { this.maxConcurrentRequests = maxConcurrentRequests; }
     public Duration getAcquireTimeout() { return acquireTimeout; }

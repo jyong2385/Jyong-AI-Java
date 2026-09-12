@@ -13,6 +13,7 @@ public class EmbeddingRateLimitConfig {
     @ConditionalOnMissingBean(EmbeddingRateLimiter.class)
     public EmbeddingRateLimiter embeddingRateLimiter(EmbeddingRateLimitProperties properties) {
         return new InMemoryEmbeddingRateLimiter(properties.getRequestsPerSecond(),
-                properties.getMaxConcurrentRequests(), properties.getAcquireTimeout());
+                properties.getMaxConcurrentRequests(), properties.getTokensPerMinute(),
+                properties.getAcquireTimeout());
     }
 }

@@ -99,6 +99,33 @@ class RateLimitedEmbeddingClientTests {
     }
 
     @Test
+    void splitsByChunkCountAndEstimatedTokens() throws Exception {
+        List<List<String>> received = new ArrayList<>();
+        RateLimitedEmbeddingClient<String> client = new RateLimitedEmbeddingClient<>(
+                batch -> {
+                    received.add(new ArrayList<>(batch));
+                    return String.join(",", batch);
+                }, new InMemoryEmbeddingRateLimiter(1000, 1, 1000, Duration.ofSeconds(1)),
+                3, 5, text -> text.length(), 1, Duration.ZERO, Duration.ZERO, 0D);
+
+        assertThat(client.embedInBatches(Arrays.asList("aa", "bbb", "c", "dddd")))
+                .containsExactly("aa,bbb", "c,dddd");
+        assertThat(received).containsExactly(
+                Arrays.asList("aa", "bbb"), Arrays.asList("c", "dddd"));
+    }
+
+    @Test
+    void rejectsChunkLargerThanTokenBatchLimit() {
+        RateLimitedEmbeddingClient<String> client = new RateLimitedEmbeddingClient<>(
+                batch -> "ok", new InMemoryEmbeddingRateLimiter(1000, 1, 1000, Duration.ofSeconds(1)),
+                10, 3, text -> text.length(), 1, Duration.ZERO, Duration.ZERO, 0D);
+
+        assertThatThrownBy(() -> client.embedInBatches(Collections.singletonList("long")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("超过");
+    }
+
+    @Test
     void rejectsInvalidBatchSizeAndNullInput() throws Exception {
         RateLimitedEmbeddingClient<String> client = client(batch -> "ok", 1);
 

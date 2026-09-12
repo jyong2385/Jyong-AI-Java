@@ -73,6 +73,22 @@ class InMemoryEmbeddingRateLimiterTests {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new InMemoryEmbeddingRateLimiter(1, 1, Duration.ZERO))
                 .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new InMemoryEmbeddingRateLimiter(1, 1, -1, Duration.ofSeconds(1)))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void limitsTokensPerMinuteAndRejectsSingleRequestOverCapacity() throws Exception {
+        InMemoryEmbeddingRateLimiter limiter = new InMemoryEmbeddingRateLimiter(100, 1,
+                60, Duration.ofMillis(80));
+
+        assertThat(limiter.execute(60, () -> "first")).isEqualTo("first");
+        assertThatThrownBy(() -> limiter.execute(1, () -> "second"))
+                .isInstanceOf(EmbeddingRateLimitException.class)
+                .hasMessageContaining("token");
+        assertThatThrownBy(() -> limiter.execute(61, () -> "too-large"))
+                .isInstanceOf(EmbeddingRateLimitException.class)
+                .hasMessageContaining("超过");
     }
 
     @Test

@@ -158,6 +158,7 @@ DocumentSummaryController
 | `embedding/EmbeddingRateLimiter.java` | 统一限流接口，限制请求速率和在途并发。 |
 | `embedding/InMemoryEmbeddingRateLimiter.java` | 基于 JVM 内存的 Semaphore + 单调时间间隔限流实现。 |
 | `embedding/RateLimitedEmbeddingClient.java` | 批量切片、共享限流和有限退避重试包装器。 |
+| `embedding/EmbeddingTokenEstimator.java` | 由模型接入方提供的 token 估算接口，用于安全动态组批。 |
 | `embedding/EmbeddingRateLimitException.java` | 限流等待超时异常。 |
 | `embedding/EmbeddingTransientException.java` | 标记可安全有限重试的模型临时异常。 |
 | `config/EmbeddingRateLimitProperties.java` | 绑定 `ai.embedding.rate-limit` 配置并校验边界。 |
